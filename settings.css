@@ -13,7 +13,9 @@
   background: transparent;
   border: 0;
   border-bottom: 2px solid transparent;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .settings-tabs button[aria-pressed="true"] {
   color: var(--stamp);
@@ -70,4 +72,7 @@
 @media (max-width: 550px) {
   .settings .settings-unit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings .settings-unit button { justify-self: end; }
+}
+@media (max-width: 465px) {
+  :lang(en) .settings-tabs { display: grid; grid-template-columns: 1fr 1fr; }
 }

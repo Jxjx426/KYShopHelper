@@ -7,6 +7,13 @@
   const navigation = document.querySelectorAll('[data-nav]');
   const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
   let renderNumber = 0;
+  let productsById = new Map();
+
+  const msg = (zh, en) => () => I18n.t(zh, en);
+  const items = count => count + (count === 1 ? ' item' : ' items');
+  function remaining(count) {
+    return I18n.t('还差 ' + count + ' 样', items(count) + ' left');
+  }
 
   async function requestCatalog(change) {
     let response;
@@ -25,13 +32,15 @@
       error.statusCode = response.status;
       throw error;
     }
+    if (Array.isArray(data.products)) productsById = new Map(data.products.map(product => [product.id, product]));
     return data;
   }
 
   function element(tag, className, content) {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (content !== undefined) node.textContent = content;
+    if (typeof content === 'function') I18n.bind(node, 'textContent', content);
+    else if (content !== undefined) node.textContent = content;
     return node;
   }
 
@@ -75,17 +84,18 @@
   }
 
   function amount(value, unit) {
-    return value.toLocaleString('zh-MY', { maximumSignificantDigits: 21 }) + ' ' + unit;
+    return value.toLocaleString(I18n.t('zh-MY', 'en-MY'), { maximumSignificantDigits: 21 }) + ' ' + I18n.unit(unit);
   }
 
   function ordersPage(orders, date) {
     const add = () => go('new', date);
-    heading('送货单簿', orders.length ? button('＋ 接新单', 'primary', add) : null);
+    const addOrder = msg('＋ 接新单', '+ New order');
+    heading(msg('送货单簿', 'Order book'), orders.length ? button(addOrder, 'primary', add) : null);
     if (!orders.length) {
-      emptyState('当天还没有订单', button('＋ 接新单', 'primary', add));
+      emptyState(msg('当天还没有订单', 'No orders for this date'), button(addOrder, 'primary', add));
       return;
     }
-    tableHead('餐馆', '处理进度');
+    tableHead(msg('餐馆', 'Restaurant'), msg('处理进度', 'Progress'));
     const restaurants = new Map();
     for (const order of orders) {
       if (!restaurants.has(order.restaurant)) restaurants.set(order.restaurant, []);
@@ -102,12 +112,13 @@
       const row = element('article', 'entry');
       const main = element('div', 'entry-main');
       main.append(element('h2', 'row-name', order.restaurant));
-      const progress = pending === 0 ? '已配齐 · ' + total + ' 样' :
-        pending === total ? pending + ' 样待配' : '还差 ' + pending + ' 样';
+      const progress = () => pending === 0 ? I18n.t('已配齐 · ' + total + ' 样', 'Picked · ' + items(total)) :
+        pending === total ? I18n.t(pending + ' 样待配', items(pending) + ' to pick') : remaining(pending);
       main.append(element('p', 'sub', progress));
-      const label = pending === 0 ? '看订单' : pending === total ? '去配货' : '继续配货';
+      const label = pending === 0 ? msg('看订单', 'View order') :
+        pending === total ? msg('去配货', 'Start picking') : msg('继续配货', 'Keep picking');
       const action = button(label, pending ? 'stamp entry-action' : 'quiet entry-action', () => go('order', date, order.id));
-      action.setAttribute('aria-label', order.restaurant + '，' + label);
+      I18n.bind(action, 'aria-label', () => order.restaurant + I18n.t('，', ', ') + label());
       row.append(main, action);
       view.append(row);
     });
@@ -119,7 +130,7 @@
     check.type = 'checkbox';
     check.checked = line.picked;
     check.id = 'pick-' + order.id + '-' + line.id;
-    check.setAttribute('aria-label', [order.restaurant, line.name, amount(line.quantity, line.unit)].join('，'));
+    I18n.bind(check, 'aria-label', () => [order.restaurant, productName(line), amount(line.quantity, line.unit)].join(I18n.t('，', ', ')));
     check.addEventListener('change', () => {
       try {
         Ledger.setPicked(window.localStorage, order.id, line.id, check.checked);
@@ -127,10 +138,10 @@
         document.getElementById(check.id)?.focus({ preventScroll: true });
       } catch (error) {
         check.checked = !check.checked;
-        notice.textContent = error.message || '未保存，请重试。';
+        I18n.bind(notice, 'textContent', () => I18n.error(error.message || '未保存，请重试。'));
       }
     });
-    row.append(check, element('span', '', label), element('strong', '', amount(line.quantity, line.unit)));
+    row.append(check, element('span', '', label), element('strong', '', () => amount(line.quantity, line.unit)));
     return row;
   }
 
@@ -146,26 +157,35 @@
     return zones;
   }
 
+  function productName(line) {
+    return I18n.lang === 'en' ? productsById.get(line.productId)?.english_name || line.name : line.name;
+  }
+
   function pickingPage(orders, date, singleOrder) {
-    if (singleOrder) view.append(button('‹ 订单', 'quiet back', () => go('orders', date)));
-    heading(singleOrder ? singleOrder.restaurant : '全店配货');
+    if (singleOrder) view.append(button(msg('‹ 订单', '‹ Orders'), 'quiet back', () => go('orders', date)));
+    heading(singleOrder ? singleOrder.restaurant : msg('全店配货', 'Picking list'));
     if (!orders.length) {
-      emptyState('当天没有配货项目', button('接新单', 'stamp', () => go('new', date)));
+      emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), button(msg('接新单', 'New order'), 'stamp', () => go('new', date)));
       return;
     }
     const lines = orders.flatMap(order => order.lines);
     const left = lines.filter(line => !line.picked).length;
-    tableHead(singleOrder ? '商品' : orders.length + ' 张订单', left ? '还差 ' + left + ' 样' : '已配齐');
+    tableHead(singleOrder ? msg('商品', 'Products') : msg(orders.length + ' 张订单', orders.length + (orders.length === 1 ? ' order' : ' orders')),
+      left ? () => remaining(left) : msg('已配齐', 'All picked'));
     for (const [zone, records] of groups(orders)) {
       const group = element('section', 'group');
-      group.append(element('h2', 'zone-title', zone));
+      group.append(element('h2', 'zone-title', zone === '未分区' ? msg(zone, 'Unassigned') : zone));
       for (const {order, line} of records) {
-        const label = singleOrder ? line.name : line.name + ' · ' + order.restaurant;
+        const label = () => singleOrder ? productName(line) : productName(line) + ' · ' + order.restaurant;
         group.append(pickBox(order, line, label));
       }
       view.append(group);
     }
-    if (singleOrder && left === 0) view.append(button('回单簿', 'stamp back', () => go('orders', date)));
+    if (singleOrder && left === 0) view.append(button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date)));
+    // Saved picking progress is usable offline. Fill in optional catalog translations when available.
+    if (!productsById.size && location.protocol !== 'file:' && lines.some(line => line.productId)) {
+      requestCatalog().then(() => I18n.refresh(view)).catch(() => {});
+    }
   }
 
   async function render() {
@@ -173,7 +193,7 @@
     const {section, date, id} = locationState();
     dayInput.value = date;
     view.replaceChildren();
-    notice.textContent = '';
+    I18n.bind(notice, 'textContent', '', '');
     navigation.forEach(node => {
       const current = node.dataset.nav === (['settings', 'picking'].includes(section) ? section : 'orders');
       if (current) node.setAttribute('aria-current', 'page');
@@ -181,11 +201,11 @@
     });
     if (section === 'settings') {
       if (location.protocol === 'file:') {
-        heading('店铺设置');
-        const link = element('a', 'stamp', '打开本机设置');
-        link.href = 'http://127.0.0.1:4173/#settings/' + date;
-        emptyState('店铺资料保存在本机服务。', link);
-        view.append(element('p', 'field-note', '启动方式：node serve.cjs'));
+        heading(msg('店铺设置', 'Shop settings'));
+        const link = element('a', 'stamp', msg('打开本机设置', 'Open local settings'));
+        I18n.bind(link, 'href', () => 'http://127.0.0.1:4173/?lang=' + I18n.lang + '#settings/' + date);
+        emptyState(msg('店铺资料保存在本机服务。', 'Your shop catalog is saved on the local server.'), link);
+        view.append(element('p', 'field-note', msg('启动方式：node serve.cjs', 'Start it with node serve.cjs')));
       } else {
         const panel = element('section');
         view.append(panel);
@@ -197,12 +217,12 @@
     if (section === 'new') {
       let catalog;
       if (location.protocol !== 'file:') {
-        view.append(element('p', 'sub', '正在读取店铺资料…'));
+        view.append(element('p', 'sub', msg('正在读取店铺资料…', 'Loading catalog…')));
         try { catalog = await requestCatalog(); }
         catch (error) {
           if (currentRender !== renderNumber) return;
           view.replaceChildren();
-          emptyState(error.message, button('重试', 'stamp', render));
+          emptyState(() => I18n.error(error.message), button(msg('重试', 'Retry'), 'stamp', render));
           return;
         }
         if (currentRender !== renderNumber) return;
@@ -223,17 +243,29 @@
         const order = orders.find(candidate => candidate.id === id);
         if (order) pickingPage(orders.filter(ticket => ticket.restaurant === order.restaurant), date, order);
         else {
-          heading('订单');
-          emptyState('找不到这张单', button('回单簿', 'stamp', () => go('orders', date)));
+          heading(msg('订单', 'Orders'));
+          emptyState(msg('找不到这张单', 'Order not found'), button(msg('回单簿', 'Back to orders'), 'stamp', () => go('orders', date)));
         }
       } else if (section === 'picking') pickingPage(orders, date);
       else ordersPage(orders, date);
     } catch (error) {
-      heading('送货单簿');
-      emptyState(error.message || '订单暂时读不出来。', button('重试', 'stamp', render));
+      heading(msg('送货单簿', 'Order book'));
+      emptyState(() => I18n.error(error.message || '订单暂时读不出来。'), button(msg('重试', 'Retry'), 'stamp', render));
     }
   }
 
+  I18n.bind(document.querySelector('title'), 'textContent', '鲜配助手 · 送货单簿', 'ShopHelper · Order book');
+  I18n.bind(document.getElementById('brand-label'), 'textContent', '鲜配助手', 'ShopHelper');
+  I18n.bind(dayInput, 'aria-label', '送货日期', 'Delivery date');
+  I18n.bind(document.querySelector('nav.tabs'), 'aria-label', '主导航', 'Main navigation');
+  I18n.bind(document.querySelector('[data-nav="settings"]'), 'textContent', '设置', 'Settings');
+  I18n.bind(document.querySelector('[data-nav="orders"] span'), 'textContent', '订单', 'Orders');
+  I18n.bind(document.querySelector('[data-nav="picking"] span'), 'textContent', '全店配货', 'Picking list');
+  const languageSwitch = document.getElementById('language');
+  I18n.bind(languageSwitch, 'textContent', 'EN', '中文');
+  I18n.bind(languageSwitch, 'lang', 'en', 'zh-Hans');
+  I18n.bind(languageSwitch, 'aria-label', 'Switch to English', '切换至中文');
+  languageSwitch.addEventListener('click', () => I18n.setLanguage(I18n.t('en', 'zh')));
   navigation.forEach(node => node.addEventListener('click', () => go(node.dataset.nav, locationState().date)));
   dayInput.addEventListener('change', () => {
     const current = locationState();
@@ -245,7 +277,8 @@
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   });
-  window.addEventListener('storage', () => {
+  window.addEventListener('storage', event => {
+    if (event.key === I18n.storageKey) return;
     if (!['new', 'settings'].includes(locationState().section)) render();
   });
   if (!location.hash) history.replaceState(null, '', '#orders/' + Ledger.today());

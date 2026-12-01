@@ -9,6 +9,8 @@ const pages = new Map([
   ['index.html', 'text/html'],
   ['styles.css', 'text/css'],
   ['app.js', 'text/javascript'],
+  ['i18n.js', 'text/javascript'],
+  ['i18n-errors.js', 'text/javascript'],
   ['intake.js', 'text/javascript'],
   ['ledger.js', 'text/javascript'],
   ['settings.js', 'text/javascript'],
