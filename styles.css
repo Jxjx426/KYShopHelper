@@ -94,6 +94,10 @@ button:disabled { opacity: .55; cursor: default; }
 }
 #day:hover, #day:focus-visible { border-color: var(--line); }
 #day::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .68; }
+.book-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.book-tools #day { max-width: 100%; width: min(9rem, 33vw); min-width: 0; padding-inline: 2px; }
+.settings-link { font: inherit; color: var(--muted); background: transparent; border: 0; min-height: 44px; padding: 4px 6px; white-space: nowrap; }
+.settings-link[aria-current="page"] { color: var(--stamp); text-decoration: underline; }
 #view {
   flex: 1;
   min-width: 0;
@@ -229,6 +233,7 @@ form > section > .quiet { margin-top: 12px; }
   border-bottom: 1px solid var(--line);
 }
 .line-fields .quiet { padding-inline: 8px; }
+.order-price { grid-column: 1 / -1; margin: 0; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .error {
   margin-block: 12px;

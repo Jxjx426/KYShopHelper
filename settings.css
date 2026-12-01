@@ -1,0 +1,73 @@
+.settings .settings-tabs {
+  display: flex;
+  align-items: stretch;
+  margin: 0 0 18px;
+  border-top: 3px double var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.settings-tabs button {
+  flex: 1;
+  padding: 9px 3px;
+  min-height: 44px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.settings-tabs button[aria-pressed="true"] {
+  color: var(--stamp);
+  font-weight: 700;
+  border-bottom-color: currentColor;
+}
+.settings .settings-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 0 8px;
+}
+.settings .settings-search {
+  min-width: 0;
+  flex: 1;
+  padding: 8px 10px;
+  min-height: 44px;
+  border: 1px solid #b5a68b;
+  border-radius: 3px;
+  color: var(--ink);
+  background: #fffcf3;
+}
+.settings .settings-list { border-top: 1px solid var(--line); }
+.settings .settings-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 0;
+  min-height: 68px;
+  border-bottom: 1px solid var(--line);
+}
+.settings .settings-item strong { font: 650 1.12rem/1.42 var(--serif); }
+.settings .settings-item p { font-size: .9rem; color: var(--muted); }
+.settings .settings-item div, .settings .settings-item p { overflow-wrap: anywhere; }
+.settings .settings-message { margin-block: 12px; }
+.settings .settings-message:empty { display: none; }
+.settings .settings-editor { display: grid; gap: 16px; }
+.settings .settings-editor :is(input,select,textarea) { min-width: 0; }
+.settings .settings-editor .form-actions { margin-top: 0; }
+.settings .settings-units { padding: 0; margin: 0; border: none; min-width: 0; }
+.settings .settings-units legend { padding: 0; font: 650 1.15rem var(--serif); }
+.settings .settings-unit {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr auto;
+  align-items: end;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  margin-block: 9px;
+  padding-block: 9px;
+}
+.settings .settings-editor .field > span { font-size: .95rem; }
+.settings .settings-editor .settings-footnote { font-size: .92rem; color: var(--muted); }
+@media (max-width: 550px) {
+  .settings .settings-unit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings .settings-unit button { justify-self: end; }
+}

@@ -33,7 +33,7 @@
     }
   }
 
-  function open(container, { date = today(), onSave, onCancel }) {
+  function open(container, { date = today(), catalog, onSave, onCancel }) {
     const key = "shophelper:intake-draft:" + date;
     const draft = restoreDraft(key, date);
     const doc = container.ownerDocument;
@@ -72,6 +72,26 @@
     const details = element("div", "form-grid");
     const restaurant = field(details, "餐馆", "restaurant", draft.restaurant);
     const orderDate = field(details, "送货日期", "date", draft.date, "date");
+    function choices(records, describe, activeOnly = true) {
+      const list = element("datalist");
+      list.id = "choices-" + (++nextListId);
+      for (const record of records) {
+        if (activeOnly && !record.active) continue;
+        const option = element("option");
+        option.value = record.name;
+        if (describe) option.label = describe(record);
+        list.append(option);
+      }
+      return list;
+    }
+    let products, zones;
+    if (catalog) {
+      const restaurants = choices(catalog.restaurants, r => r.aliases.join(" / "));
+      products = choices(catalog.products, p => [p.english_name, ...p.aliases].filter(Boolean).join(" / "));
+      zones = choices(catalog.zones);
+      restaurant.setAttribute("list", restaurants.id);
+      details.append(restaurants, products, zones);
+    }
 
     const goods = element("section");
     goods.append(element("h2", "", "商品"));
@@ -104,6 +124,47 @@
       unit.setAttribute("list", units.id);
       const zone = field(wrapper, "分区", "zone", values.zone, "text", false);
       zone.placeholder = "未分区";
+      const price = element("p", "field-note order-price");
+      price.hidden = true;
+      const productUnits = element("datalist");
+      productUnits.id = "product-units-" + (++nextListId);
+      let selectedProduct;
+      function updateProduct(changed = false) {
+        if (!catalog) return;
+        const product = OrderCatalog.lookup(catalog.products, name.value);
+        zone.readOnly = Boolean(product);
+        price.hidden = true;
+        if (product) {
+          zone.value = catalog.zones.find(item => item.id === product.zone_id)?.name || "";
+          unit.setAttribute("list", productUnits.id);
+          productUnits.replaceChildren(...product.units.map(rule => {
+            const option = element("option");
+            option.value = rule.orderUnit;
+            return option;
+          }));
+          if (changed && selectedProduct !== product.id) {
+            unit.value = product.units.length === 1 ? product.units[0].orderUnit : "";
+          }
+          const customer = OrderCatalog.lookup(catalog.restaurants, restaurant.value);
+          const rate = OrderCatalog.unitPrice(catalog, customer, product, unit.value);
+          if (rate) {
+            price.textContent = rate.price === null ? "待定价" : "RM " + rate.price + " / " + rate.billingUnit;
+            price.hidden = false;
+          }
+        } else {
+          if (changed && selectedProduct) zone.value = "";
+          unit.setAttribute("list", units.id);
+        }
+        selectedProduct = product?.id;
+      }
+      if (catalog) {
+        name.setAttribute("list", products.id);
+        zone.setAttribute("list", zones.id);
+        name.addEventListener("change", () => updateProduct(true));
+        unit.addEventListener("input", () => updateProduct());
+        unit.addEventListener("change", () => updateProduct());
+        updateProduct();
+      }
       const remove = button("删除", "quiet", () => {
         if (saving || rows.length === 1) return;
         const index = rows.indexOf(row);
@@ -113,8 +174,9 @@
         storeDraft();
         rows[Math.min(index, rows.length - 1)].name.focus();
       });
-      const row = { wrapper, name, quantity, unit, zone, remove };
+      const row = { wrapper, name, quantity, unit, zone, remove, updateProduct };
       wrapper.append(remove);
+      if (catalog) wrapper.append(productUnits, price);
       lineList.append(wrapper);
       rows.push(row);
       if (focus) {
@@ -126,6 +188,7 @@
 
     for (const line of draft.lines) addLine(line);
     renumber();
+    restaurant.addEventListener("input", () => rows.forEach(row => row.updateProduct()));
     const add = button("添加商品", "quiet", () => {
       if (!saving) addLine(blankLine(), true);
     });

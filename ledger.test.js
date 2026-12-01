@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readOrders, addOrder, setPicked, today } = require("./ledger.js");
+const { link } = require("./order-catalog.js");
 
 class MemoryStorage {
   values = new Map();
@@ -20,6 +21,28 @@ function sampleOrder() {
     ],
   };
 }
+
+test("manual intake keeps catalog identities and the price at the time of the order", () => {
+  const product = {id: "p-1", active: true, name: "菜心", aliases: ["测试青菜"], zone_id: "z-1",
+    units: [{orderUnit: "g", billingUnit: "kg", price: "6.80"}]};
+  const catalog = {restaurants: [{id: "r-1", active: true, name: "测试食堂", aliases: ["食堂一号"]}],
+    products: [product], zones: [{id: "z-1", name: "叶菜区"}],
+    restaurantPrices: [{restaurant_id: "r-1", product_id: "p-1", billing_unit: "kg", amount: "0.00"}]};
+  const draft = {date: "2026-12-01", restaurant: "食堂一号", lines: [{name: "测试青菜", quantity: 350, unit: "g"}]};
+  const storage = new MemoryStorage();
+  const saved = addOrder(storage, link(draft, catalog));
+  assert.equal(saved.restaurantId, "r-1");
+  assert.equal(saved.restaurant, "测试食堂");
+  assert.equal(saved.lines[0].name, "菜心");
+  assert.equal(saved.lines[0].zone, "叶菜区");
+  assert.equal(saved.lines[0].productId, "p-1");
+  assert.equal(saved.lines[0].billingUnit, "kg");
+  catalog.restaurantPrices = [];
+  assert.equal(link(draft, catalog).lines[0].priceSnapshot, "6.80");
+  assert.equal(readOrders(storage)[0].lines[0].priceSnapshot, "0.00");
+  product.units[0].price = null;
+  assert.equal(link(draft, catalog).lines[0].priceSnapshot, null);
+});
 
 test("reading back a saved order preserves item identity, quantities and picking state", () => {
   const storage = new MemoryStorage();

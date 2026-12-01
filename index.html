@@ -7,7 +7,10 @@
   <meta name="color-scheme" content="light">
   <title>鲜配助手 · 送货单簿</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="settings.css">
   <script defer src="ledger.js"></script>
+  <script defer src="order-catalog.js"></script>
+  <script defer src="settings.js"></script>
   <script defer src="intake.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -15,7 +18,10 @@
   <div class="notebook">
     <header class="masthead">
       <span class="brand"><i class="book-mark" aria-hidden="true"></i>鲜配助手</span>
-      <input id="day" type="date" aria-label="送货日期" required>
+      <div class="book-tools">
+        <input id="day" type="date" aria-label="送货日期" required>
+        <button type="button" data-nav="settings" class="settings-link">设置</button>
+      </div>
     </header>
     <main id="view" tabindex="-1">
       <noscript>请启用 JavaScript 以打开送货单簿。</noscript>

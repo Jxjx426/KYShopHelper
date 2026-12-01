@@ -50,7 +50,15 @@
     if (!divisibleUnit.test(unit) && !Number.isInteger(quantity)) {
       throw new Error("以「" + unit + "」计数的商品须填整数。");
     }
-    return { name, quantity, unit, zone };
+    const result = { name, quantity, unit, zone };
+    if (line.productId) {
+      if (!validId(line.productId) || !validId(line.zoneId) || !label(line.billingUnit) ||
+          (line.priceSnapshot !== null && (typeof line.priceSnapshot !== 'string' || !/^\d+\.\d{2}$/.test(line.priceSnapshot)))) {
+        throw new Error("商品的计价资料有误，请重新选择。");
+      }
+      Object.assign(result, {productId: line.productId, zoneId: line.zoneId, billingUnit: line.billingUnit, priceSnapshot: line.priceSnapshot});
+    }
+    return result;
   }
 
   function validId(value) {
@@ -137,6 +145,7 @@
     const id = newId();
     if (get(storage, orderPrefix + id) !== null) throw new Error("订单编号重复，请再保存一次。");
     const order = { id, restaurant, date: input.date, createdAt: new Date().toISOString(), lines };
+    if (input.restaurantId && validId(input.restaurantId)) order.restaurantId = input.restaurantId;
     put(storage, orderPrefix + id, JSON.stringify(order));
     return order;
   }
