@@ -1,0 +1,124 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readOrders, addOrder, setPicked, today } = require("./ledger.js");
+
+class MemoryStorage {
+  values = new Map();
+  get length() { return this.values.size; }
+  key(index) { return [...this.values.keys()][index] ?? null; }
+  getItem(key) { return this.values.get(key) ?? null; }
+  setItem(key, value) { this.values.set(key, String(value)); }
+}
+
+function sampleOrder() {
+  return {
+    restaurant: "  阿明茶室 ",
+    date: "2026-12-01",
+    lines: [
+      { name: "菜心", quantity: "1.75", unit: "kg", zone: "青菜" },
+      { name: "鸡蛋", quantity: "12", unit: "粒", zone: "  " },
+    ],
+  };
+}
+
+test("reading back a saved order preserves item identity, quantities and picking state", () => {
+  const storage = new MemoryStorage();
+  storage.setItem("unrelated", "[]");
+  assert.deepEqual(readOrders(storage), []);
+  const order = addOrder(storage, sampleOrder());
+  assert.equal(order.restaurant, "阿明茶室");
+  assert.equal(order.lines[0].quantity, 1.75);
+  assert.equal(order.lines[1].zone, "");
+  assert.equal(order.lines[0].picked, false);
+  assert.notEqual(order.lines[0].id, order.lines[1].id);
+  assert.deepEqual(readOrders(storage), [order]);
+  const update = setPicked(storage, order.id, order.lines[1].id, true);
+  assert.equal(update.lines[1].picked, true);
+  assert.deepEqual(readOrders(storage), [update]);
+  setPicked(storage, order.id, order.lines[1].id, false);
+  assert.deepEqual(readOrders(storage), [order]);
+});
+
+test("malformed inputs and fractional pieces never partially save an order", () => {
+  const storage = new MemoryStorage();
+  for (const value of [-1, 0, Infinity, NaN, true, null, "", "0x10", "4abc", "1.1"]) {
+    const order = sampleOrder();
+    order.lines[1].quantity = value;
+    assert.throws(() => addOrder(storage, order), /数量|整数/);
+  }
+  for (const partial of [{ date: "2025-02-29" }, { date: "2026-13-11" }, { restaurant: " " }, { lines: [] }]) {
+    assert.throws(() => addOrder(storage, { ...sampleOrder(), ...partial }));
+  }
+  for (const partial of [{ name: " " }, { unit: " " }]) {
+    const order = sampleOrder();
+    Object.assign(order.lines[0], partial);
+    assert.throws(() => addOrder(storage, order));
+  }
+  assert.deepEqual(readOrders(storage), []);
+});
+
+test("invalid changes leave the order intact", () => {
+  const storage = new MemoryStorage();
+  const order = addOrder(storage, sampleOrder());
+  assert.throws(() => setPicked(storage, "missing", order.lines[0].id, true), /找不到/);
+  assert.throws(() => setPicked(storage, order.id, "missing", true), /找不到/);
+  assert.throws(() => setPicked(storage, order.id, order.lines[0].id, "true"), /配货状态/);
+  assert.deepEqual(readOrders(storage), [order]);
+});
+
+test("interleaved saves to different orders and lines survive a stale read from another tab", () => {
+  const storage = new MemoryStorage();
+  const order = addOrder(storage, sampleOrder());
+  const originalWrite = storage.setItem.bind(storage);
+  let otherOrder;
+  storage.setItem = (key, value) => {
+    storage.setItem = originalWrite;
+    otherOrder = addOrder(storage, { ...sampleOrder(), restaurant: "美味坊" });
+    setPicked(storage, order.id, order.lines[1].id, true);
+    originalWrite(key, value);
+  };
+  setPicked(storage, order.id, order.lines[0].id, true);
+  const orders = readOrders(storage);
+  assert.equal(orders.length, 2);
+  assert.deepEqual(orders.find(item => item.id === otherOrder.id), otherOrder);
+  assert.deepEqual(orders.find(item => item.id === order.id).lines.map(line => line.picked), [true, true]);
+  setPicked(storage, order.id, order.lines[0].id, false);
+  assert.deepEqual(readOrders(storage).find(item => item.id === order.id).lines.map(line => line.picked), [false, true]);
+});
+
+test("damaged orders or flags are reported and retained", () => {
+  const storage = new MemoryStorage();
+  const order = addOrder(storage, sampleOrder());
+  const orderKey = storage.key(0);
+  const original = storage.getItem(orderKey);
+  for (const bad of ["{incomplete", JSON.stringify({ ...order, lines: [] })]) {
+    storage.setItem(orderKey, bad);
+    assert.throws(() => readOrders(storage), /资料损坏/);
+    assert.throws(() => setPicked(storage, order.id, order.lines[0].id, true), /资料损坏/);
+    assert.equal(storage.getItem(orderKey), bad);
+  }
+  storage.setItem(orderKey, original);
+  setPicked(storage, order.id, order.lines[0].id, true);
+  const pickedKey = storage.key(1);
+  storage.setItem(pickedKey, "invalid");
+  assert.throws(() => setPicked(storage, order.id, order.lines[0].id, false), /资料损坏/);
+  assert.equal(storage.getItem(pickedKey), "invalid");
+});
+
+test("storage quota and access failures surface without claiming a save", () => {
+  const storage = new MemoryStorage();
+  const order = addOrder(storage, sampleOrder());
+  storage.setItem = () => { throw new Error("quota"); };
+  assert.throws(() => addOrder(storage, sampleOrder()), /保存失败/);
+  assert.throws(() => setPicked(storage, order.id, order.lines[0].id, true), /保存失败/);
+  assert.deepEqual(readOrders(storage), [order]);
+  storage.getItem = () => { throw new Error("denied"); };
+  assert.throws(() => readOrders(storage), /无法读取/);
+});
+
+test("today follows the Malaysian business date across local midnight", context => {
+  context.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-30T15:59:59Z") });
+  assert.equal(today(), "2026-11-30");
+  context.mock.timers.tick(1000);
+  assert.equal(today(), "2026-12-01");
+});
