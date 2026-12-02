@@ -15,7 +15,10 @@ const pages = new Map([
   ['ledger.js', 'text/javascript'],
   ['settings.js', 'text/javascript'],
   ['settings.css', 'text/css'],
-  ['order-catalog.js', 'text/javascript']
+  ['order-catalog.js', 'text/javascript'],
+  ['text-order.js', 'text/javascript'],
+  ['text-intake.js', 'text/javascript'],
+  ['text-intake.css', 'text/css']
 ]);
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);

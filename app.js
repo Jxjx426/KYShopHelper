@@ -55,7 +55,7 @@
     const [section, date, id] = location.hash.slice(1).split('/');
     const validDate = dayPattern.test(date || '') && Number.isFinite(Date.parse(date + 'T12:00:00Z'))
       && new Date(date + 'T12:00:00Z').toISOString().slice(0, 10) === date;
-    return { section: ['new', 'order', 'picking', 'settings'].includes(section) ? section : 'orders',
+    return { section: ['new', 'text', 'order', 'picking', 'settings'].includes(section) ? section : 'orders',
       date: validDate ? date : Ledger.today(), id };
   }
 
@@ -88,7 +88,7 @@
   }
 
   function ordersPage(orders, date) {
-    const add = () => go('new', date);
+    const add = () => go(location.protocol === 'file:' ? 'new' : 'text', date);
     const addOrder = msg('＋ 接新单', '+ New order');
     heading(msg('送货单簿', 'Order book'), orders.length ? button(addOrder, 'primary', add) : null);
     if (!orders.length) {
@@ -165,7 +165,8 @@
     if (singleOrder) view.append(button(msg('‹ 订单', '‹ Orders'), 'quiet back', () => go('orders', date)));
     heading(singleOrder ? singleOrder.restaurant : msg('全店配货', 'Picking list'));
     if (!orders.length) {
-      emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), button(msg('接新单', 'New order'), 'stamp', () => go('new', date)));
+      emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), button(msg('接新单', 'New order'), 'stamp',
+        () => go(location.protocol === 'file:' ? 'new' : 'text', date)));
       return;
     }
     const lines = orders.flatMap(order => order.lines);
@@ -182,6 +183,13 @@
       view.append(group);
     }
     if (singleOrder && left === 0) view.append(button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date)));
+    if (singleOrder) {
+      for (const order of orders.filter(ticket => ticket.sourceText)) {
+        const original = element('details', 'original-order');
+        original.append(element('summary', '', msg('原消息', 'Original message')), element('p', '', order.sourceText));
+        view.append(original);
+      }
+    }
     // Saved picking progress is usable offline. Fill in optional catalog translations when available.
     if (!productsById.size && location.protocol !== 'file:' && lines.some(line => line.productId)) {
       requestCatalog().then(() => I18n.refresh(view)).catch(() => {});
@@ -214,7 +222,7 @@
       }
       return;
     }
-    if (section === 'new') {
+    if (section === 'new' || section === 'text') {
       let catalog;
       if (location.protocol !== 'file:') {
         view.append(element('p', 'sub', msg('正在读取店铺资料…', 'Loading catalog…')));
@@ -227,7 +235,30 @@
         }
         if (currentRender !== renderNumber) return;
       }
-      Intake.open(view, {
+      view.replaceChildren();
+      const panel = element('section');
+      if (catalog) {
+        const modes = element('div', 'intake-modes');
+        modes.setAttribute('role', 'group');
+        I18n.bind(modes, 'aria-label', '录单方式', 'Order entry method');
+        for (const [mode, label] of [['text', msg('粘贴文字', 'Paste text')], ['new', msg('手动填写', 'Enter manually')]]) {
+          const tab = button(label, 'quiet', () => go(mode, date));
+          tab.setAttribute('aria-pressed', String(mode === section));
+          modes.append(tab);
+        }
+        view.append(modes);
+      }
+      view.append(panel);
+      if (section === 'text' && catalog) {
+        TextIntake.open(panel, { date, catalog, onCancel: () => go('orders', date),
+          onSave: async (draft, importId) => {
+            await Ledger.confirmTextOrder(window.localStorage, OrderCatalog.link(draft, catalog), importId);
+            go('orders', draft.date);
+          }
+        });
+        return;
+      }
+      Intake.open(panel, {
         date, catalog,
         onCancel: () => go('orders', date),
         onSave: draft => {
@@ -279,7 +310,7 @@
   });
   window.addEventListener('storage', event => {
     if (event.key === I18n.storageKey) return;
-    if (!['new', 'settings'].includes(locationState().section)) render();
+    if (!['new', 'text', 'settings'].includes(locationState().section)) render();
   });
   if (!location.hash) history.replaceState(null, '', '#orders/' + Ledger.today());
   view.tabIndex = -1;

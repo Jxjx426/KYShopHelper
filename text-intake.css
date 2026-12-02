@@ -1,0 +1,17 @@
+.text-intake .form-grid + .field { margin-top: 16px; }
+.text-order-customer { margin-bottom: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.text-order-lines { border-top: 3px double var(--ink); }
+.text-order-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.text-order-source label, .text-order-check { display: flex; align-items: baseline; gap: 9px; cursor: pointer; }
+.text-order-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.text-order-original { overflow-wrap: anywhere; white-space: pre-wrap; }
+.text-order-source input, .text-order-check input { flex: none; width: 19px; height: 19px; margin: 0; align-self: center; accent-color: var(--stamp); }
+.text-order-row details { padding-left: 28px; }
+.text-order-row summary { color: var(--muted); padding: 7px 0; cursor: pointer; overflow-wrap: anywhere; }
+.text-order-unresolved summary { color: var(--stamp); font-weight: 650; }
+.text-order-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 5px 0; }
+.text-order-check { margin: 18px 0; min-height: 30px; }
+@media(max-width: 550px) {
+  .text-order-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .text-order-fields .field:first-child { grid-column: 1 / -1; }
+}
