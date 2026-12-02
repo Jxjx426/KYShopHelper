@@ -51,6 +51,8 @@
     '请选择有效的送货日期': 'Choose a valid delivery date.',
     '请添加商品': 'Add at least one item.',
     '订单编号重复，请再保存一次': 'The order ID is already in use. Save again.',
+    '请先核对文字单': 'Review the text order before saving.',
+    '这份草稿已确认，请回单簿查看': 'This draft was already confirmed. Open it in the order book.',
     '请选择有效的配货状态': 'Choose a valid picking status.',
     '找不到这张订单': 'Order not found.',
     '找不到这项商品': 'Item not found.',

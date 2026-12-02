@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readOrders, addOrder, setPicked, today } = require("./ledger.js");
+const { readOrders, addOrder, confirmTextOrder, setPicked, today } = require("./ledger.js");
 const { link } = require("./order-catalog.js");
 
 class MemoryStorage {
@@ -10,6 +10,44 @@ class MemoryStorage {
   getItem(key) { return this.values.get(key) ?? null; }
   setItem(key, value) { this.values.set(key, String(value)); }
 }
+
+function reviewedText() {
+  return { restaurantId: "restaurant-1", restaurant: "示例茶室", date: "2026-12-02",
+    sourceText: "示例茶室\n1) 黄瓜 2kg",
+    lines: [{ name: "黄瓜", productId: "item-1", quantity: "2", unit: "kg", billingUnit: "kg",
+      zoneId: "zone-1", zone: "瓜菜区", priceSnapshot: "3.20", sourceLine: 2 }] };
+}
+
+test("confirming a reviewed text draft twice retains its source, original price and picking state", async () => {
+  const storage = new MemoryStorage();
+  const input = reviewedText();
+  const order = await confirmTextOrder(storage, input, "draft-1");
+  setPicked(storage, order.id, order.lines[0].id, true);
+  input.lines[0].priceSnapshot = "5.80";
+  const saved = await confirmTextOrder(storage, input, "draft-1");
+  assert.equal(readOrders(storage).length, 1);
+  assert.equal(saved.sourceText, input.sourceText);
+  assert.equal(saved.lines[0].sourceLine, 2);
+  assert.equal(saved.lines[0].priceSnapshot, "3.20");
+  assert.equal(saved.lines[0].picked, true);
+  input.lines[0].quantity = "3";
+  await assert.rejects(confirmTextOrder(storage, input, "draft-1"), /已确认/);
+  assert.equal(readOrders(storage)[0].lines[0].quantity, 2);
+});
+
+test("incomplete text review cannot create picking demand and failed writes can be retried", async () => {
+  const storage = new MemoryStorage();
+  const input = reviewedText();
+  for (const badLine of [{sourceLine: 3}, {sourceLine: 0}, {productId: null}]) {
+    await assert.rejects(confirmTextOrder(storage, {...input, lines: [{...input.lines[0], ...badLine}]}, "draft-2"));
+  }
+  assert.equal(storage.length, 0);
+  storage.setItem = () => { throw Error("quota"); };
+  await assert.rejects(confirmTextOrder(storage, input, "draft-2"), /保存失败/);
+  delete storage.setItem;
+  await confirmTextOrder(storage, input, "draft-2");
+  assert.equal(readOrders(storage).length, 1);
+});
 
 function sampleOrder() {
   return {

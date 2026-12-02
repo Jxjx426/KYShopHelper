@@ -136,18 +136,64 @@
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   }
 
-  function addOrder(storage, input) {
+  function buildOrder(input, id) {
     const restaurant = label(input?.restaurant);
     if (!restaurant) throw new Error("请填写餐馆名。");
     if (!validDate(input.date)) throw new Error("请选择有效的送货日期。");
     if (!Array.isArray(input.lines) || !input.lines.length) throw new Error("请添加商品。");
     const lines = input.lines.map(line => ({ ...validatedLine(line), id: newId(), picked: false }));
-    const id = newId();
-    if (get(storage, orderPrefix + id) !== null) throw new Error("订单编号重复，请再保存一次。");
     const order = { id, restaurant, date: input.date, createdAt: new Date().toISOString(), lines };
     if (input.restaurantId && validId(input.restaurantId)) order.restaurantId = input.restaurantId;
-    put(storage, orderPrefix + id, JSON.stringify(order));
     return order;
+  }
+
+  function addOrder(storage, input) {
+    const order = buildOrder(input, newId());
+    if (get(storage, orderPrefix + order.id) !== null) throw new Error("订单编号重复，请再保存一次。");
+    put(storage, orderPrefix + order.id, JSON.stringify(order));
+    return order;
+  }
+
+  async function confirmTextOrder(storage, input, importId) {
+    if (!validId(importId) || importId.length > 100 || !validId(input?.restaurantId) ||
+        typeof input.sourceText !== "string" || !input.sourceText.trim() || input.sourceText.length > 20000) {
+      throw new Error("请先核对文字单。");
+    }
+    const id = "text-" + importId;
+    const key = orderPrefix + id;
+    const sourceRows = input.sourceText.split(/\r\n?|\n/);
+    if (sourceRows.length > 200) throw new Error("请先核对文字单。");
+    const order = buildOrder(input, id);
+    order.sourceText = input.sourceText;
+    const rowNumbers = new Set();
+    for (const [index, line] of order.lines.entries()) {
+      const n = input.lines[index].sourceLine;
+      if (!line.productId || !Number.isInteger(n) || n < 1 || !sourceRows[n - 1]?.trim() || rowNumbers.has(n)) {
+        throw new Error("请先核对文字单。");
+      }
+      rowNumbers.add(n);
+      line.sourceLine = n;
+      line.id = id + "-" + n;
+    }
+    function save() {
+      const existing = loadOrder(storage, id);
+      if (existing) {
+        // A retry after a lost acknowledgement keeps the original price and picking progress.
+        const matches = order.sourceText === existing.sourceText && order.date === existing.date &&
+          order.restaurantId === existing.restaurantId && order.lines.length === existing.lines.length &&
+          order.lines.every((line, i) => {
+            const old = existing.lines[i];
+            return old.sourceLine === line.sourceLine && old.productId === line.productId &&
+              old.unit === line.unit && old.quantity === line.quantity;
+          });
+        if (!matches) throw new Error("这份草稿已确认，请回单簿查看。");
+        return existing;
+      }
+      put(storage, key, JSON.stringify(order));
+      return order;
+    }
+    const locks = globalThis.window?.navigator?.locks;
+    return locks ? locks.request(key, async () => save()) : save();
   }
 
   function setPicked(storage, orderId, lineId, picked) {
@@ -162,7 +208,7 @@
     return order;
   }
 
-  const api = { readOrders, addOrder, setPicked, today };
+  const api = { readOrders, addOrder, confirmTextOrder, setPicked, today };
   globalThis.Ledger = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
