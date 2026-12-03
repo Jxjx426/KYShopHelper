@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createCatalogStore } = require('./catalog.js');
+const { createScanService } = require('./scan-service.cjs');
 
 const pages = new Map([
   ['index.html', 'text/html'],
@@ -18,11 +19,17 @@ const pages = new Map([
   ['order-catalog.js', 'text/javascript'],
   ['text-order.js', 'text/javascript'],
   ['text-intake.js', 'text/javascript'],
-  ['text-intake.css', 'text/css']
+  ['text-intake.css', 'text/css'],
+  ['image-size.js', 'text/javascript'],
+  ['scan-image.js', 'text/javascript'],
+  ['scan-intake.js', 'text/javascript'],
+  ['scan-intake.css', 'text/css']
 ]);
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const catalog = createCatalogStore(path.join(process.env.KYSHOP_DATA_DIR || path.join(__dirname, '.private'), 'catalog.json'));
+const directory = process.env.KYSHOP_DATA_DIR || path.join(__dirname, '.private');
+const catalog = createCatalogStore(path.join(directory, 'catalog.json'));
+const scanner = createScanService(directory);
 
 function sendJson(response, status, payload) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
@@ -30,12 +37,12 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
-async function readJson(request) {
+async function readJson(request, limit) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 1024 * 1024) throw Object.assign(new Error('资料过大。'), {statusCode: 413});
+    if (size > limit) throw Object.assign(new Error('资料过大。'), {statusCode: 413,code:'invalid_input'});
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
@@ -44,7 +51,7 @@ async function readJson(request) {
 
 const server = http.createServer(async (request, response) => {
   const route = request.url.split('?')[0];
-  if (route === '/api/catalog') {
+  if (route === '/api/catalog' || route === '/api/scan') {
     const localPort = server.address().port;
     const authority = request.headers.host;
     if (!['127.0.0.1:' + localPort, 'localhost:' + localPort].includes(authority) ||
@@ -53,16 +60,22 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 403, { error: '请从本机单簿打开。' });
     }
     try {
-      if (request.method === 'GET') return sendJson(response, 200, catalog.read());
+      if (route === '/api/catalog' && request.method === 'GET') return sendJson(response, 200, catalog.read());
       if (request.method !== 'POST') return sendJson(response, 405, { error: '操作无效。' });
       if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
         return sendJson(response, 415, { error: '请使用 JSON 资料。' });
       }
-      const change = await readJson(request);
+      const change = await readJson(request, route === '/api/scan' ? 7 * 1024 * 1024 : 1024 * 1024);
       if (!change || typeof change !== 'object') return sendJson(response, 400, {error:'缺少资料。'});
+      if (route === '/api/scan') return sendJson(response, 200, await scanner.scan(change,catalog.read()));
       return sendJson(response, 200, catalog.save(change));
     } catch (error) {
       const status = error.statusCode || 500;
+      if (route === '/api/scan') {
+        if (error.retryAfter) response.setHeader('Retry-After',String(error.retryAfter));
+        return sendJson(response, status, {code:error.statusCode ? error.code || 'invalid_input' : 'interrupted',
+          error:error.statusCode ? error.message : '未能完成识别，草稿已保留。',retryAfter:error.retryAfter || 0});
+      }
       return sendJson(response, status, {error: status >= 500 ? '无法读写本机店铺资料。' : error.message});
     }
   }
