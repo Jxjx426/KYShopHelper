@@ -3,6 +3,11 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+try {
+  process.loadEnvFile(path.join(__dirname, '.env.local'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
 const { createCatalogStore } = require('./catalog.js');
 const { createScanService } = require('./scan-service.cjs');
 

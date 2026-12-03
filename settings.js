@@ -130,6 +130,7 @@
     let data;
     let kind = 'products';
     let query = '';
+    const expandedGroups = {products: new Set(), restaurantPrices: new Set()};
 
     function heading(text) {
       const head = node('div', 'heading');
@@ -161,8 +162,6 @@
       const details = [];
       if (!record.active) details.push(I18n.t('已停用', 'Inactive'));
       if (kind === 'products') {
-        const zone = lookup.zones.get(record.zone_id);
-        if (zone) details.push(zone.name);
         const priced = new Map(record.units.map(rule => [rule.billingUnit, rule.price]));
         for (const [unit, price] of priced) details.push(price == null ? I18n.unit(unit) + I18n.t(' 待定价', ' · Price unset') : 'RM ' + price + ' / ' + I18n.unit(unit));
       } else if (kind === 'restaurants' && record.aliases?.length) details.push(record.aliases.join(I18n.t('、', ', ')));
@@ -183,7 +182,8 @@
       const search = input(query);
       search.className = 'settings-search';
       search.type = 'search';
-      const searchLabel = kind === 'restaurantPrices' ? ['查餐馆或商品', 'Find restaurant or product']
+      const searchLabel = kind === 'products' ? ['搜品名、别名或货区', 'Search name, alias or zone']
+        : kind === 'restaurantPrices' ? ['查餐馆或商品', 'Find restaurant or product']
         : ['查' + sections[kind][0], 'Find ' + sections[kind][1].toLowerCase()];
       setText(search, 'placeholder', searchLabel);
       setText(search, 'aria-label', searchLabel);
@@ -194,31 +194,73 @@
       pane.append(nav, toolbar, feedback, list);
       const lookup = Object.fromEntries(['zones','restaurants','products'].map(key =>
         [key, new Map(data[key].map(record => [record.id, record]))]));
+      const grouped = Object.hasOwn(expandedGroups,kind);
+      const normalized = value => value.normalize('NFKC').trim().toLowerCase();
       const rows = data[kind].map(record => {
         const [name, detail] = describe(record, lookup);
+        const group = kind === 'products' ? lookup.zones.get(record.zone_id) : lookup.restaurants.get(record.restaurant_id);
         const product = kind === 'restaurantPrices' ? lookup.products.get(record.product_id) : null;
-        const text = [name, detail, record.name, record.english_name, ...(record.aliases || []), product?.name, product?.english_name]
-          .filter(Boolean).join(' ').toLowerCase();
-        return {record, name, text};
+        const text = [name, detail, record.name, record.english_name, ...(record.aliases || []), group?.name,
+          ...(group?.aliases || []), product?.name, product?.english_name, ...(product?.aliases || [])];
+        return {record, name, group, text:normalized(text.filter(Boolean).join(' '))};
       });
       rows.sort((a, b) => Number(b.record.active ?? true) - Number(a.record.active ?? true)
         || (a.record.sort_order ?? 0) - (b.record.sort_order ?? 0) || a.name.localeCompare(b.name, 'zh'));
+      function item(record) {
+        if (grouped) {
+          const row = button('', 'catalog-entry', () => editor(record));
+          const product = kind === 'restaurantPrices' ? lookup.products.get(record.product_id) : record;
+          const title = () => product ? I18n.product(product) : I18n.t('未找到商品','Product missing');
+          const price = () => kind === 'restaurantPrices' ? 'RM ' + record.amount + ' / ' + I18n.unit(record.billing_unit)
+            : describe(record,lookup)[1];
+          setText(row,'aria-label',() => I18n.t('编辑','Edit ') + title() + ' · ' + price());
+          row.append(node('strong','',title),node('span','catalog-price',price));
+          return row;
+        }
+        const row = node('article', 'settings-item');
+        const main = node('div');
+        main.append(node('strong', '', record.name));
+        if (describe(record, lookup)[1]) main.append(node('p', '', () => describe(record, lookup)[1]));
+        const edit = button(['编辑', 'Edit'], 'quiet', () => editor(record));
+        setText(edit, 'aria-label', () => I18n.t('编辑', 'Edit ') + record.name);
+        row.append(main, edit);
+        return row;
+      }
+      function groupSection(group, records, searching) {
+        const section = node('details', 'catalog-group');
+        const expanded = expandedGroups[kind];
+        const groupId = group?.id ?? null;
+        section.open = searching || expanded.has(groupId);
+        section.addEventListener('toggle', () => {
+          if (searching || !section.isConnected) return;
+          if (section.open) expanded.add(groupId);
+          else expanded.delete(groupId);
+        });
+        const summary = node('summary');
+        const title = group?.name || (kind === 'products' ? ['未分区','Unassigned'] : ['未找到餐馆','Restaurant missing']);
+        const count = records.length;
+        const amount = kind === 'products' ? [count + ' 种商品',count + (count === 1 ? ' product' : ' products')]
+          : [count + ' 项专价',count + (count === 1 ? ' price' : ' prices')];
+        summary.append(node('strong','',title),node('span','catalog-count',amount));
+        section.append(summary,...records.map(({record}) => item(record)));
+        return section;
+      }
       function draw() {
         list.replaceChildren();
-        const term = query.trim().toLowerCase();
-        for (const {record, text} of rows) {
-          if (term && !text.includes(term)) continue;
-          const row = node('article', 'settings-item');
-          const main = node('div');
-          main.append(node('strong', '', () => describe(record, lookup)[0]));
-          if (describe(record, lookup)[1]) main.append(node('p', '', () => describe(record, lookup)[1]));
-          const edit = button(['编辑', 'Edit'], 'quiet', () => editor(record));
-          setText(edit, 'aria-label', () => {
-            const [name, detail] = describe(record, lookup);
-            return I18n.t('编辑', 'Edit ') + name + (kind === 'restaurantPrices' ? ' ' + detail : '');
-          });
-          row.append(main, edit);
-          list.append(row);
+        const term = normalized(query);
+        const matches = rows.filter(row => !term || row.text.includes(term));
+        if (grouped) {
+          const groups = new Map();
+          for (const row of matches) {
+            if (!groups.has(row.group)) groups.set(row.group,[]);
+            groups.get(row.group).push(row);
+          }
+          const ordered = Array.from(groups).sort(([a],[b]) =>
+            Number(b?.active ?? false) - Number(a?.active ?? false) ||
+            (a?.sort_order ?? 0) - (b?.sort_order ?? 0) || (a?.name || '').localeCompare(b?.name || '', 'zh'));
+          for (const [group,records] of ordered) list.append(groupSection(group,records,Boolean(term)));
+        } else {
+          for (const {record} of matches) list.append(item(record));
         }
         if (!list.childElementCount) list.append(node('p', 'settings-message', term ? ['没有符合的资料', 'No matches']
           : ['尚无' + sections[kind][0], 'No ' + sections[kind][1].toLowerCase() + ' yet']));
@@ -348,7 +390,10 @@
         form.inert = true;
         setText(error, 'textContent', () => '');
         try {
-          data = await save(kind, collect(), revision);
+          const changed = collect();
+          data = await save(kind, changed, revision);
+          if (!query.trim() && kind === 'products') expandedGroups.products.add(changed.zone_id);
+          if (!query.trim() && kind === 'restaurantPrices') expandedGroups.restaurantPrices.add(changed.restaurant_id);
           showList(['已保存', 'Saved']);
         } catch (cause) {
           setText(error, 'textContent', () => cause.message ? I18n.error(cause.message) : I18n.t('保存失败，请重试。', 'Could not save. Try again.'));
