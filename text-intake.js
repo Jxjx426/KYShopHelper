@@ -15,7 +15,7 @@
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
   }
 
-  function open(view, {date, catalog, onCancel, onSave}) {
+  function open(view, {date, catalog, onCancel, onSave, onScan}) {
     const key = draftKey(date);
     const products = catalog.products.filter(item => item.active);
     const restaurants = catalog.restaurants.filter(item => item.active);
@@ -187,9 +187,19 @@
         if (saving) return;
         sourceScreen(); persist();
       }), button('返回', 'Back', 'quiet', leave));
+      const recognize = button('识别待核对行', 'Scan unresolved lines', 'quiet', () => {
+        persist();
+        onScan({...state,keyDate:date});
+      });
+      function syncRecognition() {
+        recognize.hidden = !onScan || !state.edits.some(line => line.included && !line.edited && !isReady(line));
+      }
+      syncRecognition();
+      actions.append(recognize);
       const rowControls = [];
       function changed(line) {
         line.edited = true;
+        syncRecognition();
         verified.checked = false;
         feedback.hidden = true;
         persist();
@@ -331,5 +341,12 @@
     else sourceScreen();
   }
 
-  globalThis.TextIntake = {open};
+  function clearTransferred(id, text, date) {
+    try {
+      const key = draftKey(date);
+      const draft = JSON.parse(sessionStorage.getItem(key));
+      if (draft?.id === id && draft.text === text) sessionStorage.removeItem(key);
+    } catch { /* The confirmed order is already in the ledger. */ }
+  }
+  globalThis.TextIntake = {open,clearTransferred};
 })();

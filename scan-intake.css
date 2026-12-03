@@ -1,0 +1,14 @@
+.scan-form > .field, .scan-options, .scan-original, .scan-excluded { margin: 14px 0; }
+.scan-original, .scan-options { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.scan-form summary { cursor: pointer; padding-block: 6px; }
+.scan-original .text-order-original { margin: 8px 0; }
+.scan-tools { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.scan-tools [aria-pressed=true] { border-color: var(--stamp); color: var(--stamp); }
+.scan-editor canvas { display: block; margin: 8px auto; max-width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+.scan-options .sub, .scan-terms { font-size: .9rem; }
+.scan-terms { color: var(--muted); }
+.scan-options .text-order-check { margin: 10px 0; }
+.scan-excluded { color: var(--muted); }
+.scan-form > .quiet { margin: 12px 0; }
+.scan-form .field input[type=file] { max-width: 100%; min-width: 0; font-size: .94rem; }
+.scan-form .error { overflow-wrap: anywhere; }

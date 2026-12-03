@@ -8,6 +8,8 @@
   const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
   let renderNumber = 0;
   let productsById = new Map();
+  let scanTransfer;
+  const imageUrls = [];
 
   const msg = (zh, en) => () => I18n.t(zh, en);
   const items = count => count + (count === 1 ? ' item' : ' items');
@@ -55,7 +57,7 @@
     const [section, date, id] = location.hash.slice(1).split('/');
     const validDate = dayPattern.test(date || '') && Number.isFinite(Date.parse(date + 'T12:00:00Z'))
       && new Date(date + 'T12:00:00Z').toISOString().slice(0, 10) === date;
-    return { section: ['new', 'text', 'order', 'picking', 'settings'].includes(section) ? section : 'orders',
+    return { section: ['new', 'text', 'scan', 'order', 'picking', 'settings'].includes(section) ? section : 'orders',
       date: validDate ? date : Ledger.today(), id };
   }
 
@@ -187,6 +189,24 @@
       for (const order of orders.filter(ticket => ticket.sourceText)) {
         const original = element('details', 'original-order');
         original.append(element('summary', '', msg('原消息', 'Original message')), element('p', '', order.sourceText));
+        if (order.sourceImageId) {
+          I18n.bind(original.firstChild,'textContent','原始截图','Original photo');
+          original.addEventListener('toggle', async () => {
+            if (!original.open || original.querySelector('img')) return;
+            try {
+              const record = await ScanIntake.readImage(order.sourceImageId);
+              if (!original.isConnected || original.querySelector('img')) return;
+              if (!record?.original) throw Error();
+              const picture = element('img','order-photo');
+              I18n.bind(picture,'alt','这张订单的原始截图','Original photo for this order');
+              picture.src = URL.createObjectURL(record.original);
+              imageUrls.push(picture.src);
+              original.insertBefore(picture, original.children[1]);
+            } catch {
+              if (original.isConnected) I18n.bind(notice,'textContent','本机没有找到这张原图。','The original photo could not be opened on this device.');
+            }
+          });
+        }
         view.append(original);
       }
     }
@@ -198,6 +218,7 @@
 
   async function render() {
     const currentRender = ++renderNumber;
+    imageUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
     const {section, date, id} = locationState();
     dayInput.value = date;
     view.replaceChildren();
@@ -222,7 +243,7 @@
       }
       return;
     }
-    if (section === 'new' || section === 'text') {
+    if (['new','text','scan'].includes(section)) {
       let catalog;
       if (location.protocol !== 'file:') {
         view.append(element('p', 'sub', msg('正在读取店铺资料…', 'Loading catalog…')));
@@ -241,7 +262,7 @@
         const modes = element('div', 'intake-modes');
         modes.setAttribute('role', 'group');
         I18n.bind(modes, 'aria-label', '录单方式', 'Order entry method');
-        for (const [mode, label] of [['text', msg('粘贴文字', 'Paste text')], ['new', msg('手动填写', 'Enter manually')]]) {
+        for (const [mode, label] of [['text', msg('粘贴文字', 'Paste text')], ['scan', msg('截图', 'Photo')], ['new', msg('手动填写', 'Enter manually')]]) {
           const tab = button(label, 'quiet', () => go(mode, date));
           tab.setAttribute('aria-pressed', String(mode === section));
           modes.append(tab);
@@ -249,10 +270,15 @@
         view.append(modes);
       }
       view.append(panel);
-      if (section === 'text' && catalog) {
-        TextIntake.open(panel, { date, catalog, onCancel: () => go('orders', date),
+      if (section !== 'new' && catalog) {
+        const controller = section === 'scan' ? ScanIntake : TextIntake;
+        const initialText = section === 'scan' ? scanTransfer : undefined;
+        scanTransfer = undefined;
+        await controller.open(panel, { date, catalog, initialText, onCancel: () => go('orders', date),
+          onScan: transfer => { scanTransfer = transfer; go('scan',date); },
           onSave: async (draft, importId) => {
             await Ledger.confirmTextOrder(window.localStorage, OrderCatalog.link(draft, catalog), importId);
+            if (section === 'scan' && draft.textDraftDate) TextIntake.clearTransferred(importId,draft.sourceText,draft.textDraftDate);
             go('orders', draft.date);
           }
         });
@@ -310,7 +336,7 @@
   });
   window.addEventListener('storage', event => {
     if (event.key === I18n.storageKey) return;
-    if (!['new', 'text', 'settings'].includes(locationState().section)) render();
+    if (!['new', 'text', 'scan', 'settings'].includes(locationState().section)) render();
   });
   if (!location.hash) history.replaceState(null, '', '#orders/' + Ledger.today());
   view.tabIndex = -1;

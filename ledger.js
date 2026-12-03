@@ -156,7 +156,8 @@
 
   async function confirmTextOrder(storage, input, importId) {
     if (!validId(importId) || importId.length > 100 || !validId(input?.restaurantId) ||
-        typeof input.sourceText !== "string" || !input.sourceText.trim() || input.sourceText.length > 20000) {
+        typeof input.sourceText !== "string" || !input.sourceText.trim() ||
+        input.sourceText.length > (input.sourceImageId ? 650000 : 20000)) {
       throw new Error("请先核对文字单。");
     }
     const id = "text-" + importId;
@@ -165,25 +166,33 @@
     if (sourceRows.length > 200) throw new Error("请先核对文字单。");
     const order = buildOrder(input, id);
     order.sourceText = input.sourceText;
+    if (input.sourceImageId !== undefined) {
+      if (input.sourceImageId !== importId) throw new Error("请先核对文字单。");
+      order.sourceImageId = importId;
+    }
     const rowNumbers = new Set();
     for (const [index, line] of order.lines.entries()) {
       const n = input.lines[index].sourceLine;
-      if (!line.productId || !Number.isInteger(n) || n < 1 || !sourceRows[n - 1]?.trim() || rowNumbers.has(n)) {
+      const part = input.lines[index].sourcePart ?? 1;
+      const reference = n + "-" + part;
+      if (!line.productId || !Number.isInteger(n) || n < 1 || !sourceRows[n - 1]?.trim() ||
+          !Number.isInteger(part) || part < 1 || part > 200 || rowNumbers.has(reference)) {
         throw new Error("请先核对文字单。");
       }
-      rowNumbers.add(n);
+      rowNumbers.add(reference);
       line.sourceLine = n;
-      line.id = id + "-" + n;
+      if (part !== 1) line.sourcePart = part;
+      line.id = id + "-" + n + (part === 1 ? "" : "-" + part);
     }
     function save() {
       const existing = loadOrder(storage, id);
       if (existing) {
         // A retry after a lost acknowledgement keeps the original price and picking progress.
-        const matches = order.sourceText === existing.sourceText && order.date === existing.date &&
+        const matches = order.sourceText === existing.sourceText && order.sourceImageId === existing.sourceImageId && order.date === existing.date &&
           order.restaurantId === existing.restaurantId && order.lines.length === existing.lines.length &&
           order.lines.every((line, i) => {
             const old = existing.lines[i];
-            return old.sourceLine === line.sourceLine && old.productId === line.productId &&
+            return old.sourceLine === line.sourceLine && old.sourcePart === line.sourcePart && old.productId === line.productId &&
               old.unit === line.unit && old.quantity === line.quantity;
           });
         if (!matches) throw new Error("这份草稿已确认，请回单簿查看。");

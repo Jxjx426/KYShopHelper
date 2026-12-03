@@ -49,6 +49,22 @@ test("incomplete text review cannot create picking demand and failed writes can 
   assert.equal(readOrders(storage).length, 1);
 });
 
+test("one photo row may contain two reviewed items and repeated confirmation preserves their independent picking states", async () => {
+  const storage = new MemoryStorage();
+  const input = reviewedText();
+  input.sourceImageId = 'photo-1';
+  input.lines.push({...input.lines[0],name:'番茄',productId:'item-2',sourcePart:2});
+  const saved = await confirmTextOrder(storage,input,'photo-1');
+  assert.notEqual(saved.lines[0].id,saved.lines[1].id);
+  assert.equal(saved.sourceImageId,'photo-1');
+  setPicked(storage,saved.id,saved.lines[1].id,true);
+  const replay = await confirmTextOrder(storage,input,'photo-1');
+  assert.deepEqual(replay.lines.map(line => line.picked),[false,true]);
+  assert.deepEqual(replay.lines.map(line => line.sourceLine),[2,2]);
+  input.lines[1].sourcePart = 1;
+  await assert.rejects(confirmTextOrder(storage,input,'photo-1'),/先核对/);
+});
+
 function sampleOrder() {
   return {
     restaurant: "  阿明茶室 ",

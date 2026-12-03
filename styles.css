@@ -242,6 +242,7 @@ form > section > .quiet { margin-top: 12px; }
 .line-fields .quiet { padding-inline: 8px; }
 .order-price { grid-column: 1 / -1; margin: 0; }
 .intake-modes { display: flex; gap: 3px; margin: 0 0 18px; }
+.order-photo { display: block; max-width: 100%; height: auto; margin: 12px auto; }
 .intake-modes button { border-radius: 2px; color: var(--muted); }
 .intake-modes [aria-pressed=true] { color: var(--stamp); border-color: var(--stamp); }
 .original-order { margin-top: 18px; color: var(--muted); }
