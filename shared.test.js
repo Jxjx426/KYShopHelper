@@ -56,6 +56,12 @@ test('two clients share independent edits, reject stale changes and retain a rep
   b.write({action:'import',order});
   assert.equal(total(a.list(date)[0].lines),'0.00');
   assert.deepEqual(a.history().map(row=>({...row})),[{day:date,count:1}]);
+  a.write({action:'import',order:{...order,id:'two'}});
+  a.write({action:'import',order:{...order,id:'three',date:'2026-12-05'}});
+  assert.deepEqual(a.noteIndex().map(row=>({...row})),[
+    {date:'2026-12-05',restaurant:'Demo',id:'three'},
+    {date,restaurant:'Demo',id:'one'}
+  ]);
 });
 
 test('backup restores prices and quantities to a separate directory without copying account files',async t=>{

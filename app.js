@@ -62,7 +62,7 @@
     const [section, date, id] = location.hash.slice(1).split('/');
     const validDate = dayPattern.test(date || '') && Number.isFinite(Date.parse(date + 'T12:00:00Z'))
       && new Date(date + 'T12:00:00Z').toISOString().slice(0, 10) === date;
-    return { section: ['new', 'text', 'scan', 'order', 'picking', 'settings'].includes(section) ? section : 'orders',
+    return { section: ['new', 'text', 'scan', 'order', 'picking', 'settings','notes'].includes(section) ? section : 'orders',
       date: validDate ? date : Ledger.today(), id };
   }
 
@@ -144,7 +144,13 @@
         pending === total ? msg('去配货', 'Start picking') : msg('继续配货', 'Keep picking');
       const action = button(label, pending ? 'stamp entry-action' : 'quiet entry-action', () => go('order', date, order.id));
       I18n.bind(action, 'aria-label', () => order.restaurant + I18n.t('，', ', ') + label());
-      row.append(main, action);
+      row.append(main);
+      if (shared) {
+        const pdf=button('PDF','quiet quick-note',()=>Delivery.note([order]));
+        I18n.bind(pdf,'aria-label',()=>order.restaurant+' · '+I18n.t('送货单 PDF','Delivery note PDF'));
+        row.append(pdf);
+      }
+      row.append(action);
       view.append(row);
     });
   }
@@ -216,8 +222,8 @@
   function pickingPage(orders, date, singleOrder) {
     if (singleOrder) view.append(button(msg('‹ 订单', '‹ Orders'), 'quiet back', () => go('orders', date)));
     heading(singleOrder ? singleOrder.restaurant : msg('全店配货', 'Picking list'));
-    if (shared && singleOrder) view.append(button(msg('送货单','Delivery note'),'stamp',async()=>{
-      try { await Delivery.note(orders); } catch (error) { notice.textContent=error.message; }
+    if (shared && singleOrder) view.append(button(msg('送货单 PDF','Delivery note PDF'),'stamp',async()=>{
+      try { await Delivery.note([singleOrder]); } catch (error) { notice.textContent=error.message; }
     }));
     if (!orders.length) {
       emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), canImport ? button(msg('接新单', 'New order'), 'stamp',
@@ -274,6 +280,94 @@
     }
   }
 
+  async function notesPage(date,version) {
+    heading(msg('送货单','Delivery notes'));
+    if (!shared) return emptyState(msg('请用本机服务打开送货单。','Open the local server to view PDFs.'));
+    const loading=element('p','sub',msg('正在读取…','Loading…'));
+    view.append(loading);
+    const groups=new Map();
+    try {
+      if (!access.cloud) await Delivery.read(date);
+      const response=await fetch('/api/note-index',{cache:'no-store'});
+      if (!response.ok) throw Error();
+      for (const row of await response.json()) {
+        const key=row.restaurantId || row.restaurant;
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(row);
+      }
+    } catch {
+      if (version!==renderNumber) return;
+      loading.remove();
+      return emptyState(msg('无法读取送货单。','Cannot load delivery notes.'),button(msg('重试','Retry'),'stamp',render));
+    }
+    if (version!==renderNumber) return;
+    loading.remove();
+    if (!groups.size) return emptyState(msg('还没有订单','No orders yet'));
+    const search=element('input','note-search');
+    search.type='search';
+    I18n.bind(search,'placeholder','查餐馆','Find a restaurant');
+    I18n.bind(search,'aria-label','查餐馆','Find a restaurant');
+    const cards=element('div','note-cards');
+    const empty=element('p','sub',msg('没有匹配的餐馆','No matching restaurants'));
+    empty.hidden=true;
+    function list() {
+      view.replaceChildren();
+      heading(msg('送货单','Delivery notes'));
+      view.append(search,cards,empty);
+      I18n.refresh(view);
+    }
+    function choose(rows,card) {
+      view.replaceChildren(button(msg('‹ 餐馆','‹ Restaurants'),'quiet back',()=>{list();card.focus();}));
+      heading(rows[0].restaurant);
+      const selected=new Set([rows[0]]);
+      const tools=element('div','note-options');
+      const language=element('select');
+      I18n.bind(language,'aria-label','PDF 语言','PDF language');
+      language.add(new Option('中文','zh'));
+      language.add(new Option('English','en'));
+      language.value=I18n.lang;
+      const preview=button(msg('查看 PDF','View PDF'),'stamp',()=>Delivery.note([...selected],language.value));
+      const count=element('p','sub',()=>I18n.t('已选 '+selected.size+' 天',selected.size+' selected'));
+      const hint=element('p','sub');
+      function update() {
+        const originals=[...selected].filter(r=>r.official).length;
+        language.disabled=originals===selected.size;
+        preview.disabled=!selected.size || selected.size>93;
+        hint.hidden=!originals && selected.size<=93;
+        I18n.bind(hint,'textContent',selected.size>93 ? msg('一次最多选 93 天','Select up to 93 days') :
+          msg('正式单保留原件语言','Finalized notes keep their original language'));
+        I18n.refresh(tools);
+      }
+      tools.append(language,preview,count,hint);
+      view.append(tools);
+      const days=element('div','note-days');
+      for (const row of rows) {
+        const label=element('label');
+        const input=element('input');
+        input.type='checkbox';
+        input.checked=selected.has(row);
+        input.onchange=()=>{if(input.checked) selected.add(row); else selected.delete(row);update();};
+        label.append(input,element('span','',row.date));
+        if (access.cloud) label.append(element('small','',row.official ? msg('正式','Final') : msg('草稿','Draft')));
+        days.append(label);
+      }
+      view.append(days);
+      update();
+    }
+    for (const rows of groups.values()) {
+      const card=button('','note-card',()=>choose(rows,card));
+      card.append(element('strong','',rows[0].restaurant),element('small','',()=>I18n.t(
+        rows.length+' 天',rows.length+(rows.length===1?' day':' days'))+' · '+rows[0].date));
+      cards.append(card);
+    }
+    search.oninput=()=>{
+      const term=search.value.trim().toLowerCase();
+      for (const card of cards.children) card.hidden=!card.firstChild.textContent.toLowerCase().includes(term);
+      empty.hidden=!!cards.querySelector('button:not([hidden])');
+    };
+    list();
+  }
+
   async function render() {
     if (!access) return;
     const currentRender = ++renderNumber;
@@ -284,13 +378,15 @@
       return;
     }
     dayInput.value = date;
+    dayInput.hidden = section==='notes';
     view.replaceChildren();
     I18n.bind(notice, 'textContent', '', '');
     navigation.forEach(node => {
-      const current = node.dataset.nav === (['settings', 'picking'].includes(section) ? section : 'orders');
+      const current = node.dataset.nav === (['settings', 'picking','notes'].includes(section) ? section : 'orders');
       if (current) node.setAttribute('aria-current', 'page');
       else node.removeAttribute('aria-current');
     });
+    if (section==='notes') return notesPage(date,currentRender);
     if (section === 'settings') {
       if (location.protocol === 'file:') {
         heading(msg('店铺设置', 'Shop settings'));
@@ -389,6 +485,7 @@
   I18n.bind(document.querySelector('[data-nav="settings"]'), 'textContent', '设置', 'Settings');
   I18n.bind(document.querySelector('[data-nav="orders"] span'), 'textContent', '订单', 'Orders');
   I18n.bind(document.querySelector('[data-nav="picking"] span'), 'textContent', '全店配货', 'Picking list');
+  I18n.bind(document.querySelector('[data-nav="notes"] span'), 'textContent', '送货单', 'Delivery notes');
   const languageSwitch = document.getElementById('language');
   I18n.bind(languageSwitch, 'textContent', 'EN', '中文');
   I18n.bind(languageSwitch, 'lang', 'en', 'zh-Hans');

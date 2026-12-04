@@ -41,7 +41,9 @@ async function readCatalog(query) {
   return {...catalog,revision:hash.readUIntBE(0,6)};
 }
 
-async function listOrders(query,day) {
+async function listOrders(query,dayOrIds) {
+  // A multi-day delivery note needs just the selected orders in one snapshot.
+  const filter = Array.isArray(dayOrIds) ? 'o.id=ANY($1::text[])' : 'o.delivery_date=$1::date';
   const {rows} = await query(`
     SELECT o.id AS order_id,o.restaurant_id,o.restaurant_name,o.delivery_date::text AS day,
            o.created_at,o.version AS order_version,o.finalized_document_id,o.original_text,
@@ -53,9 +55,9 @@ async function listOrders(query,day) {
     LEFT JOIN shop_private.order_items i ON i.order_id=o.id
     LEFT JOIN shop_private.zones z ON z.id=i.zone_id
     LEFT JOIN shop_private.picking_tasks t ON t.order_item_id=i.id
-    WHERE o.delivery_date=$1::date AND o.deleted_at IS NULL
+    WHERE ${filter} AND o.deleted_at IS NULL
     ORDER BY o.created_at DESC,o.id,i.position,i.id
-  `,[day]);
+  `,[dayOrIds]);
   const orders = new Map();
   for (const row of rows) {
     if (!orders.has(row.order_id)) {

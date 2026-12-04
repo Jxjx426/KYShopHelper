@@ -64,6 +64,10 @@ function openBook(directory) {
   function history() {
     return db.prepare('SELECT day,count(*) AS count FROM orders GROUP BY day ORDER BY day DESC').all();
   }
-  return {list,write,history,close:()=>db.close()};
+  function noteIndex() {
+    return db.prepare(`SELECT min(id) AS id,day AS date,json_extract(body,'$.restaurant') AS restaurant
+      FROM orders GROUP BY day,json_extract(body,'$.restaurant') ORDER BY day DESC,restaurant`).all();
+  }
+  return {list,write,history,noteIndex,close:()=>db.close()};
 }
 module.exports = {openBook};

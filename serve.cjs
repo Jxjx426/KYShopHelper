@@ -10,8 +10,11 @@ try {
 }
 const { createCatalogStore } = require('./catalog.js');
 const { createScanService } = require('./scan-service.cjs');
+const notes = require('./note-response.cjs');
 
 const pages = new Map([
+  ['node_modules/pdfjs-dist/legacy/build/pdf.mjs','text/javascript'],
+  ['node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','text/javascript'],
   ['fulfillment.js','text/javascript'],
   ['delivery.js','text/javascript'],
   ['index.html', 'text/html'],
@@ -79,6 +82,22 @@ async function handle(request, response) {
     }
     try {
       if (route==='/api/role') return sendJson(response,200,{role,cloud:false,livePort:team ? 0 : livePort});
+      if (route==='/api/note-index' && request.method==='GET') {
+        book ||= require('./shared.cjs').openBook(directory);
+        return sendJson(response,200,book.noteIndex());
+      }
+      if (route==='/api/note' && request.method==='GET') {
+        book ||= require('./shared.cjs').openBook(directory);
+        const {items,lang}=notes.parameters(request.url);
+        const sources=notes.selectSources(items,day=>book.list(day),false,lang);
+        if (lang==='en') {
+          const names=new Map(catalog.read().products.map(p=>[p.id,p.english_name]));
+          for (const {orders} of sources) for (const order of orders) {
+            for (const line of order.lines) line.english_name=names.get(line.productId);
+          }
+        }
+        return await notes.sendNote(response,sources,request.url);
+      }
       if (route==='/api/history') {
         book ||= require('./shared.cjs').openBook(directory);
         return sendJson(response,200,book.history());
@@ -156,6 +175,7 @@ if (livePort && port && !team) {
         if (!body || typeof body!=='object') return sendJson(res,400,{error:'Invalid input'});
       }
       const result=await dispatch(req,res,route,body);
+      if (route==='/api/note') return await notes.sendNote(res,result,req.url);
       if (route==='/api/role') result.localPort=port;
       return sendJson(res,200,result);
     } catch (error) {

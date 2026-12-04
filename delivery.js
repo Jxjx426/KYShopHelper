@@ -121,61 +121,147 @@ const Delivery = (() => {
     box.append(error,controls);
     box.showModal();
   }
-  async function note(orders) {
-    const access=await ShopAccess.ready;
-    const first=orders[0];
-    const current=(await request(first.date)).filter(order=>order.restaurant===first.restaurant);
-    const lines=current.flatMap(order=>order.lines);
-    const sum=Fulfillment.total(lines);
-    const box=dialog(access.cloud ? t('送货单预览','Delivery note preview') : t('送货单','Delivery note'));
-    box.append(el('h3',first.restaurant),el('p',first.date));
-    const table=el('table');
-    const header=table.createTHead().insertRow();
-    for (const title of [t('商品','Item'),t('实供','Delivered'),t('单价','Rate'),t('金额','Amount')]) header.append(el('th',title));
-    const body=table.createTBody();
-    for (const line of lines) {
-      const row=body.insertRow();
-      const actual=line.actual;
-      row.insertCell().textContent=I18n.product(line);
-      row.insertCell().textContent=line.unavailable ? t('缺货','Out of stock') : actual ? actual.quantity+' '+I18n.unit(actual.unit) : t('待确认','Pending');
-      row.insertCell().textContent=actual ? actual.price+' / '+I18n.unit(line.billingUnit || line.unit) : '—';
-      row.insertCell().textContent=actual?.amount || '—';
-    }
-    box.append(table);
-    if (sum===null || !lines.length) box.append(el('p',t('请先确认每项实供和价格。','Confirm each quantity and price first.')));
-    else {
-      if (access.cloud) {
-        const totals=Fulfillment.finalTotals(sum);
-        if (totals.rounding!=='0.00') box.append(el('p',t('小计','Subtotal')+' RM '+sum+' · '+t('舍入','Rounding')+' RM '+totals.rounding));
-        box.append(el('h3',t('合计','Total')+' RM '+totals.total));
-        box.append(el('p',t('正式单据请在 ShopHelper 1.0 查看或定稿。','View or finalize the official document in ShopHelper 1.0.')));
-      } else box.append(el('h3',t('合计','Total')+' RM '+sum));
-      const warning=el('p');
-      warning.className='error';
-      box.append(warning);
-      box.append(action(t('打印 / 保存 PDF','Print / Save PDF'),async()=>{
-        let latest;
-        try { latest=(await request(first.date)).filter(order=>order.restaurant===first.restaurant); }
-        catch { warning.textContent=t('连接失败，请重试。','Connection failed. Try again.'); return; }
-        if (!box.open) return;
-        if (JSON.stringify(latest)!==JSON.stringify(current)) {
-          warning.textContent=t('配货已改变，请重新打开送货单核对。','Picking changed. Reopen the note to check it.');
-          return;
-        }
-        warning.remove();
-        box.close();
-        const sheet=el('section');
-        sheet.id='print-note';
-        for (const child of box.children) if (child.tagName!=='BUTTON') sheet.append(child.cloneNode(true));
-        document.body.append(sheet);
-        const old=document.title;
-        document.title=first.restaurant+' '+first.date;
-        window.addEventListener('afterprint',()=>{sheet.remove();document.title=old;},{once:true});
-        window.print();
-      },'primary'));
-    }
-    box.append(action(t('返回','Back'),()=>box.close()));
+  async function note(orders,lang=I18n.lang) {
+    const items=orders.map(({date:day,id})=>({day,id}));
+    const params=new URLSearchParams({lang,...(items.length===1 ? items[0] : {items:JSON.stringify(items)})});
+    const box=dialog(t('送货单','Delivery note'));
+    box.classList.add('note-preview');
+    const controls=el('div'), status=el('p'), pages=el('div');
+    controls.className='note-tools';
+    pages.className='note-sheets';
+    status.setAttribute('role','status');
+    status.textContent=t('正在打开…','Opening…');
+    const close=action(t('关闭','Close'),()=>box.close());
+    const heading=el('div');
+    heading.className='note-heading';
+    heading.append(box.querySelector('h2'),close);
+    box.append(heading);
+    box.append(controls,status,pages);
+    const abort=new AbortController();
+    let task, url, busy=false;
+    box.addEventListener('close',()=>{
+      abort.abort();
+      task?.destroy().catch(()=>{});
+      if (url) URL.revokeObjectURL(url);
+    },{once:true});
     box.showModal();
+    const fetchNote=async(check=false)=>{
+      const response=await fetch('/api/note?'+params+(check?'&check=1':''),{cache:'no-store',signal:abort.signal});
+      if (!response.ok || (!check && !response.headers.get('content-type')?.startsWith('application/pdf'))) {
+        const data=await response.json().catch(()=>({}));
+        throw Error(I18n.lang==='zh' && data.message ? data.message :
+          t('无法读取送货单，请核对订单或重试。','Cannot load the note. Check the order or try again.'));
+      }
+      return response;
+    };
+    try {
+      const response=await fetchNote();
+      const version=response.headers.get('X-Note-Version');
+      const kind=response.headers.get('X-Note-Kind');
+      const titles={
+        official:items.length===1 ? t('正式送货单 · 原件','Delivery note · Original') :
+          t('正式送货单 · 合订','Delivery notes · Combined originals'),
+        draft:t('送货单 · 草稿','Delivery note · Draft'),
+        mixed:t('合订送货单 · 含草稿','Combined notes · Includes drafts')
+      };
+      if (titles[kind]) box.querySelector('h2').textContent=titles[kind];
+      const name=decodeURIComponent(response.headers.get('X-Note-Name') || 'delivery.pdf');
+      const blob=await response.blob();
+      if (!box.open) return;
+      url=URL.createObjectURL(blob);
+      function checked(label,run,style) {
+        const button=action(label,async()=>{
+          if (busy) return;
+          busy=true;
+          button.disabled=true;
+          try {
+            const latest=await fetchNote(true);
+            latest.body?.cancel().catch(()=>{});
+            if (!box.open) return;
+            if (!version || latest.headers.get('X-Note-Version')!==version) {
+              status.textContent=t('单据已更新，请关闭后重新打开。','The note changed. Close and reopen it.');
+              return;
+            }
+            await run();
+          } catch (err) {
+            if (err.name!=='AbortError') status.textContent=t('操作失败，请重试或下载 PDF。','Try again or download the PDF.');
+          } finally { busy=false; button.disabled=false; }
+        },style);
+        controls.append(button);
+      }
+      checked(t('下载 PDF','Download PDF'),()=>{
+        const link=el('a');
+        link.href=url;
+        link.download=name;
+        box.append(link);
+        link.click();
+        link.remove();
+      },'primary');
+      const file=new File([blob],name,{type:'application/pdf'});
+      if (navigator.share && navigator.canShare?.({files:[file]})) {
+        const share=()=>navigator.share({files:[file]});
+        checked(t('分享','Share'),async()=>{
+          if (navigator.userActivation?.isActive!==false) return share();
+          // Some phones expire the tap while the server checks the order.
+          const confirm=dialog(t('分享 PDF','Share PDF'));
+          confirm.append(action(t('选择应用','Choose app'),async()=>{
+            try { await share(); } catch (err) {
+              if (err.name!=='AbortError') status.textContent=t('请下载后发送。','Download the file to send it.');
+            } finally { confirm.close(); }
+          }),action(t('取消','Cancel'),()=>confirm.close()));
+          confirm.showModal();
+        });
+      }
+      try {
+        const base='/node_modules/pdfjs-dist/legacy/build/';
+        const pdf=await import(base+'pdf.mjs');
+        pdf.GlobalWorkerOptions.workerSrc=base+'pdf.worker.mjs';
+        const data=new Uint8Array(await blob.arrayBuffer());
+        if (!box.open) return;
+        task=pdf.getDocument({data});
+        const doc=await task.promise;
+        for (let i=1;i<=doc.numPages;i++) {
+          if (!box.open) return;
+          status.textContent=i+' / '+doc.numPages;
+          const page=await doc.getPage(i);
+          const size=page.getViewport({scale:1});
+          const viewport=page.getViewport({scale:Math.min(2,1900/Math.max(size.width,size.height))});
+          const canvas=el('canvas');
+          canvas.width=Math.ceil(viewport.width);
+          canvas.height=Math.ceil(viewport.height);
+          await page.render({canvas,viewport}).promise;
+          const image=el('img');
+          image.alt=t('送货单第 '+i+' 页','Delivery note page '+i);
+          image.tabIndex=0;
+          image.setAttribute('role','button');
+          image.title=t('放大或缩小','Zoom in or out');
+          image.setAttribute('aria-pressed','false');
+          image.onclick=()=>image.setAttribute('aria-pressed',String(image.classList.toggle('zoom')));
+          image.onkeydown=event=>{
+            if (event.key==='Enter' || event.key===' ') { event.preventDefault(); image.click(); }
+          };
+          image.src=canvas.toDataURL('image/png');
+          await image.decode();
+          pages.append(image);
+          canvas.width=canvas.height=0;
+          page.cleanup();
+        }
+        status.textContent=t('共 '+doc.numPages+' 页 · 点按放大',
+          doc.numPages+(doc.numPages===1?' page':' pages')+' · Tap to zoom');
+        checked(t('打印','Print'),()=>{
+          const sheet=pages;
+          sheet.id='print-note';
+          document.body.append(sheet);
+          window.addEventListener('afterprint',()=>sheet.remove(),{once:true});
+          box.close();
+          window.print();
+        });
+      } catch {
+        status.textContent=t('预览未完成，请下载 PDF 查看。','Preview unavailable. Download the PDF to view it.');
+      }
+    } catch (error) {
+      status.textContent=error.message;
+    }
   }
   return {read,edit,note,importOrder};
 })();

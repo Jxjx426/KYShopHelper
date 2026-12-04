@@ -63,6 +63,52 @@ function createLiveApi(db,shopId,scanner) {
         if (path==='/api/role') return {id:user.id,name:user.name,role:user.role,shopId,cloud:true,canImport,canFinalize:manage || user.can_finalize};
         if (path==='/api/catalog') return legacy.readCatalog(tx.query);
         if (path==='/api/history') return legacy.history(tx.query);
+        if (path==='/api/note-index') return (await tx.query(`
+          SELECT id,restaurant_id AS "restaurantId",restaurant_name AS restaurant,
+                 delivery_date::text AS date,finalized_document_id IS NOT NULL AS official
+          FROM orders WHERE deleted_at IS NULL ORDER BY delivery_date DESC,restaurant_name`)).rows;
+        if (path==='/api/note') {
+          const notes=require('./note-response.cjs');
+          const {items,lang}=notes.parameters(req.url);
+          const orders=await legacy.listOrders(tx.query,items.map(item=>item.id));
+          const sources=notes.selectSources(items,()=>orders,true,lang);
+          // Before sharing, compare the stored hashes of the already verified
+          // originals without downloading every private storage object again.
+          const check=new URL(req.url,'http://localhost').searchParams.get('check')==='1';
+          const finalized=orders.filter(order=>order.finalizedDocumentId);
+          let hashes;
+          if (check && finalized.length) {
+            const {rows}=await tx.query(`SELECT o.id,d.pdf_sha256 FROM orders o
+              JOIN documents d ON d.id=o.finalized_document_id AND d.order_id=o.id
+              WHERE o.id=ANY($1::text[]) AND o.deleted_at IS NULL AND d.superseded_at IS NULL`,
+              [finalized.map(order=>order.id)]);
+            hashes=new Map(rows.map(row=>[row.id,row.pdf_sha256]));
+          }
+          let size=0;
+          for (const source of sources) {
+            const order=source.orders[0];
+            if (!order.finalizedDocumentId) continue;
+            if (check) {
+              const digest=hashes.get(order.id);
+              if (!/^[a-f0-9]{64}$/.test(digest)) throw problem(409,'请重新打开送货单');
+              source.official={digest};
+              continue;
+            }
+            source.official=await require('./stored-pdf.cjs').officialNote(tx,order.id);
+            if (!source.official) throw problem(409,'请重新打开送货单');
+            size+=source.official.bytes.length;
+            if (size>128*1024*1024) throw problem(413,'文件太大，请分批选择日期');
+          }
+          const drafts=sources.filter(source=>!source.official);
+          if (!drafts.length) return sources;
+          const shopName=(await tx.query('SELECT name FROM shop WHERE id=1')).rows[0]?.name || '';
+          for (const draft of drafts) draft.shopName=shopName;
+          if (lang==='en') {
+            const names=new Map((await tx.query('SELECT id,english_name FROM products')).rows.map(p=>[p.id,p.english_name]));
+            for (const draft of drafts) for (const line of draft.orders[0].lines) line.english_name=names.get(line.productId);
+          }
+          return sources;
+        }
         if (path==='/api/orders' && /^\d{4}-\d{2}-\d{2}$/.test(day)) return legacy.listOrders(tx.query,day);
       } else {
         if (req.headers['x-shop-user']!==user.id) throw problem(409,'登录账号已改变，请刷新。');
