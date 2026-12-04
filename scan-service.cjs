@@ -136,7 +136,7 @@ function createScanService(directory, options = {}) {
     pending.set(id,{content,promise});
     try { return await promise; } finally { pending.delete(id); }
   }
-  async function scan(body, catalog) {
+  async function scan(body, catalog, actor='') {
     if (!body || !['text','image'].includes(body.sourceType)) throw invalid('请选择文字或截图。');
     if (body.consent !== true || body.privacyVersion !== 'gemini-unpaid-2026-11-v1') {
       throw failure('consent',400,'发送前请确认已去除敏感资料并同意交给 Gemini 识别。');
@@ -170,7 +170,7 @@ function createScanService(directory, options = {}) {
       input.image = await prepareImage(body.image);
       fingerprint = hash(Buffer.from(input.image.data,'base64'));
     }
-    const content = hash(JSON.stringify([config.model,engine.PROMPT_VERSION,engine.SCHEMA_VERSION,body.sourceType,fingerprint]));
+    const content = hash(JSON.stringify([...(actor ? [actor] : []),config.model,engine.PROMPT_VERSION,engine.SCHEMA_VERSION,body.sourceType,fingerprint]));
     let reviewed;
     function checkReview(raw) {
       if (!engine.isValidExtraction(raw)) throw failure('invalid_output',502,'识别结果无效，请手动核对。');

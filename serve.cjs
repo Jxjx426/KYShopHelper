@@ -16,6 +16,7 @@ const pages = new Map([
   ['delivery.js','text/javascript'],
   ['index.html', 'text/html'],
   ['styles.css', 'text/css'],
+  ['auth.js','text/javascript'],
   ['app.js', 'text/javascript'],
   ['i18n.js', 'text/javascript'],
   ['i18n-errors.js', 'text/javascript'],
@@ -38,6 +39,7 @@ const directory = process.env.KYSHOP_DATA_DIR || path.join(__dirname, '.private'
 const catalog = createCatalogStore(path.join(directory, 'catalog.json'));
 const scanner = createScanService(directory);
 let book;
+const livePort=Number(process.env.KYSHOP_LIVE_PORT || 0);
 
 function sendJson(response, status, payload) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
@@ -65,7 +67,7 @@ async function handle(request, response) {
     response.setHeader('WWW-Authenticate','Basic realm="ShopHelper", charset="UTF-8"');
     return sendJson(response,401,{error:'Sign in'});
   }
-  if (route === '/api/catalog' || route === '/api/scan' || route === '/api/orders' || route === '/api/history' || route === '/api/role') {
+  if (route.startsWith('/api/')) {
     const localPort = server.address().port;
     const authority = request.headers.host;
     const allowed=team ? authority===team.origin.host : ['127.0.0.1:' + localPort, 'localhost:' + localPort].includes(authority);
@@ -76,7 +78,7 @@ async function handle(request, response) {
       return sendJson(response, 403, { error: '请从本机单簿打开。' });
     }
     try {
-      if (route==='/api/role') return sendJson(response,200,{role});
+      if (route==='/api/role') return sendJson(response,200,{role,cloud:false,livePort:team ? 0 : livePort});
       if (route==='/api/history') {
         book ||= require('./shared.cjs').openBook(directory);
         return sendJson(response,200,book.history());
@@ -106,6 +108,9 @@ async function handle(request, response) {
       return sendJson(response, status, {error: status >= 500 ? '无法读写本机店铺资料。' : error.message});
     }
   }
+  return servePage(request,response,route);
+}
+async function servePage(request,response,route) {
   const file = route === '/' ? 'index.html' : route.slice(1);
   if (!pages.has(file) || !['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(404).end();
@@ -127,3 +132,39 @@ server.on('error', error => {
 const bindAddress=team && !['localhost','127.0.0.1'].includes(team.origin.hostname) ? '0.0.0.0' : host;
 server.listen(team ? Number(team.origin.port || 443) : port, bindAddress, () =>
   console.log('鲜配助手  ' + (team ? team.origin.origin : 'http://' + host + ':' + server.address().port)));
+
+// Keep the original browser origin for local trials. Its auto-import must never
+// reach the shop database, including from a tab running an older client.
+if (livePort && port && !team) {
+  const db=require('./legacy-cloud.cjs').openLegacy();
+  const shopId=require('node:crypto').createHash('sha256').update(new URL(process.env.SUPABASE_URL).origin).digest('hex').slice(0,20);
+  const dispatch=require('./live-api.cjs').createLiveApi(db,shopId,createScanService(path.join(directory,'live',shopId)));
+  const live=http.createServer(async (req,res)=>{
+    const route=req.url.split('?')[0];
+    const origin='http://'+host+':'+livePort;
+    if (req.headers.host!==host+':'+livePort || req.headers['sec-fetch-site']==='cross-site' && req.method!=='GET' ||
+        req.headers.origin && req.headers.origin!==origin) return sendJson(res,403,{error:'Invalid origin'});
+    if (!route.startsWith('/api/')) return servePage(req,res,route);
+    if (!['GET','POST'].includes(req.method)) return sendJson(res,405,{error:'Invalid method'});
+    try {
+      let body;
+      if (req.method==='POST') {
+        if (req.headers.origin!==origin || req.headers['content-type']?.split(';')[0]!=='application/json') {
+          return sendJson(res,403,{error:'Invalid request'});
+        }
+        body=await readJson(req,route==='/api/scan' ? 7*1024*1024 : route==='/api/login' ? 4096 : 1024*1024);
+        if (!body || typeof body!=='object') return sendJson(res,400,{error:'Invalid input'});
+      }
+      const result=await dispatch(req,res,route,body);
+      if (route==='/api/role') result.localPort=port;
+      return sendJson(res,200,result);
+    } catch (error) {
+      const status=error.statusCode || 503;
+      const message=error.statusCode ? error.message : '旧店暂时无法完成操作，请重试。';
+      return sendJson(res,status,{cloud:true,error:message,message,code:error.statusCode ? error.code : 'unavailable',
+        token:error.statusCode ? error.token : undefined,retryAfter:error.retryAfter || 0});
+    }
+  });
+  live.on('error',()=>console.error('正式单簿启动失败，请检查端口。'));
+  live.listen(livePort,host,()=>console.log('正式单簿  http://'+host+':'+livePort));
+}

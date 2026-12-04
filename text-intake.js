@@ -15,8 +15,8 @@
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
   }
 
-  function open(view, {date, catalog, onCancel, onSave, onScan}) {
-    const key = draftKey(date);
+  function open(view, {date, catalog, onCancel, onSave, onScan, scope = ''}) {
+    const key = scope + draftKey(date);
     const products = catalog.products.filter(item => item.active);
     const restaurants = catalog.restaurants.filter(item => item.active);
     const productById = new Map(products.map(item => [item.id, item]));
@@ -341,9 +341,9 @@
     else sourceScreen();
   }
 
-  function clearTransferred(id, text, date) {
+  function clearTransferred(id, text, date, scope = '') {
     try {
-      const key = draftKey(date);
+      const key = scope + draftKey(date);
       const draft = JSON.parse(sessionStorage.getItem(key));
       if (draft?.id === id && draft.text === text) sessionStorage.removeItem(key);
     } catch { /* The confirmed order is already in the ledger. */ }

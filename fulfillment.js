@@ -43,5 +43,12 @@ function total(lines) {
   }
   return money(cents);
 }
-const Fulfillment = {deliver,total};
+// The original shop rounds the subtotal to the nearest RM 0.10 (billing.ts, d62d3ed).
+function finalTotals(subtotal) {
+  const cents = scaled(subtotal,2,24);
+  const rounded = (cents + 5n) / 10n * 10n;
+  const adjustment = rounded - cents;
+  return {total:money(rounded), rounding:adjustment < 0n ? '-' + money(-adjustment) : money(adjustment)};
+}
+const Fulfillment = {deliver,total,finalTotals};
 if (typeof module !== 'undefined') module.exports = Fulfillment;

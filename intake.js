@@ -24,6 +24,7 @@
         return restored;
       });
       return {
+        importId: typeof data.importId === "string" ? data.importId : undefined,
         restaurant: typeof data.restaurant === "string" ? data.restaurant : "",
         date: typeof data.date === "string" ? data.date : date,
         lines
@@ -33,9 +34,10 @@
     }
   }
 
-  function open(container, { date = today(), catalog, onSave, onCancel }) {
-    const key = "shophelper:intake-draft:" + date;
+  function open(container, { date = today(), catalog, onSave, onCancel, scope = "" }) {
+    const key = scope + "shophelper:intake-draft:" + date;
     const draft = restoreDraft(key, date);
+    const importId = scope ? draft.importId || crypto.randomUUID() : undefined;
     const doc = container.ownerDocument;
     const rows = [];
     let saving = false;
@@ -249,7 +251,7 @@
 
     function storeDraft() {
       try {
-        sessionStorage.setItem(key, JSON.stringify(formData()));
+        sessionStorage.setItem(key, JSON.stringify({...formData(), importId}));
       } catch {
         // The form still works when browser storage is unavailable.
       }
@@ -300,7 +302,7 @@
       form.inert = true;
       error.hidden = true;
       try {
-        await onSave(data);
+        await onSave(data, importId);
         try {
           sessionStorage.removeItem(key);
         } catch {

@@ -76,12 +76,12 @@
       Number(row.quantity) > 0 && (unit === 'kg' || unit === 'g' || Number.isInteger(Number(row.quantity)));
   }
 
-  async function open(panel, {date, catalog, onCancel, onSave, initialText}) {
+  async function open(panel, {date, catalog, onCancel, onSave, initialText, scope = ''}) {
     const restaurants = catalog.restaurants.filter(item => item.active);
     const products = catalog.products.filter(item => item.active);
     const productById = new Map(products.map(item => [item.id, item]));
-    const pointer = 'shophelper:scan:active:' + date;
-    const draftKey = id => 'shophelper:scan:v1:' + id;
+    const pointer = scope + 'shophelper:scan:active:' + date;
+    const draftKey = id => scope + 'shophelper:scan:v1:' + id;
     const shell = ui('div', 'scan-intake');
     panel.replaceChildren(shell);
     const uuid = () => crypto.randomUUID();

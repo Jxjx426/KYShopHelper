@@ -8,6 +8,9 @@
   const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
   let renderNumber = 0;
   const shared = location.protocol !== 'file:';
+  let access;
+  let scope = '';
+  let canImport = false;
   let lastOrders = '';
   let productsById = new Map();
   let scanTransfer;
@@ -94,7 +97,7 @@
   function ordersPage(orders, date) {
     const add = () => go(location.protocol === 'file:' ? 'new' : 'text', date);
     const addOrder = msg('＋ 接新单', '+ New order');
-    heading(msg('送货单簿', 'Order book'), orders.length ? button(addOrder, 'primary', add) : null);
+    heading(msg('送货单簿', 'Order book'), orders.length && canImport ? button(addOrder, 'primary', add) : null);
     if (shared) view.append(button(msg('历史订单','History'),'quiet',async()=>{
       try {
         const response=await fetch('/api/history');
@@ -114,7 +117,7 @@
       } catch { notice.textContent=I18n.t('无法读取历史订单。','Could not load history.'); }
     }));
     if (!orders.length) {
-      emptyState(msg('当天还没有订单', 'No orders for this date'), button(addOrder, 'primary', add));
+      emptyState(msg('当天还没有订单', 'No orders for this date'), canImport ? button(addOrder, 'primary', add) : null);
       return;
     }
     tableHead(msg('餐馆', 'Restaurant'), msg('处理进度', 'Progress'));
@@ -152,8 +155,9 @@
       const status = () => line.unavailable ? I18n.t('缺货','Out of stock') :
         line.actual ? amount(line.actual.quantity,line.actual.unit) + ' · RM ' + line.actual.amount :
         line.picked ? I18n.t('补实供','Enter actual') : I18n.t('配货','Pick');
-      row.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)),
-        button(status,line.picked ? 'quiet' : 'stamp',()=>Delivery.edit(order,line,render)));
+      const action = button(status,line.picked ? 'quiet' : 'stamp',()=>Delivery.edit(order,line,render,access));
+      action.disabled = Boolean(order.finalizedDocumentId);
+      row.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)),action);
       row.classList.add('delivery-row');
       return row;
     }
@@ -193,6 +197,22 @@
     return I18n.lang === 'en' ? productsById.get(line.productId)?.english_name || line.name : line.name;
   }
 
+  function photoKeys(orderId) {
+    try {
+      const keys = JSON.parse(localStorage.getItem(scope + 'photos:' + orderId));
+      return Array.isArray(keys) ? keys : [];
+    } catch { return []; }
+  }
+
+  function rememberPhoto(orderId,imageId) {
+    const keys = new Set(photoKeys(orderId));
+    keys.add(imageId);
+    try { localStorage.setItem(scope + 'photos:' + orderId,JSON.stringify([...keys])); }
+    catch {
+      window.alert(I18n.t('订单已保存，本机未能关联原图。','Order saved. The original photo could not be linked on this device.'));
+    }
+  }
+
   function pickingPage(orders, date, singleOrder) {
     if (singleOrder) view.append(button(msg('‹ 订单', '‹ Orders'), 'quiet back', () => go('orders', date)));
     heading(singleOrder ? singleOrder.restaurant : msg('全店配货', 'Picking list'));
@@ -200,8 +220,8 @@
       try { await Delivery.note(orders); } catch (error) { notice.textContent=error.message; }
     }));
     if (!orders.length) {
-      emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), button(msg('接新单', 'New order'), 'stamp',
-        () => go(location.protocol === 'file:' ? 'new' : 'text', date)));
+      emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), canImport ? button(msg('接新单', 'New order'), 'stamp',
+        () => go(location.protocol === 'file:' ? 'new' : 'text', date)) : null);
       return;
     }
     const lines = orders.flatMap(order => order.lines);
@@ -219,22 +239,27 @@
     }
     if (singleOrder && left === 0) view.append(button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date)));
     if (singleOrder) {
-      for (const order of orders.filter(ticket => ticket.sourceText)) {
+      for (const order of orders) {
+        const photos = access.cloud ? photoKeys(order.id) : order.sourceImageId ? [order.sourceImageId] : [];
+        if (!order.sourceText && !photos.length) continue;
         const original = element('details', 'original-order');
         original.append(element('summary', '', msg('原消息', 'Original message')), element('p', '', order.sourceText));
-        if (order.sourceImageId) {
+        if (photos.length) {
           I18n.bind(original.firstChild,'textContent','原始截图','Original photo');
           original.addEventListener('toggle', async () => {
             if (!original.open || original.querySelector('img')) return;
             try {
-              const record = await ScanIntake.readImage(order.sourceImageId);
+              const images = await Promise.all(photos.map(id => ScanIntake.readImage(id)));
               if (!original.isConnected || original.querySelector('img')) return;
-              if (!record?.original) throw Error();
-              const picture = element('img','order-photo');
-              I18n.bind(picture,'alt','这张订单的原始截图','Original photo for this order');
-              picture.src = URL.createObjectURL(record.original);
-              imageUrls.push(picture.src);
-              original.insertBefore(picture, original.children[1]);
+              for (const record of images) {
+                if (!record?.original) continue;
+                const picture = element('img','order-photo');
+                I18n.bind(picture,'alt','这张订单的原始截图','Original photo for this order');
+                picture.src = URL.createObjectURL(record.original);
+                imageUrls.push(picture.src);
+                original.insertBefore(picture,original.lastChild);
+              }
+              if (images.some(record=>!record?.original)) throw Error();
             } catch {
               if (original.isConnected) I18n.bind(notice,'textContent','本机没有找到这张原图。','The original photo could not be opened on this device.');
             }
@@ -250,9 +275,14 @@
   }
 
   async function render() {
+    if (!access) return;
     const currentRender = ++renderNumber;
     imageUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
     const {section, date, id} = locationState();
+    if ((section === 'settings' && access.role === 'staff') || (!canImport && ['new','text','scan'].includes(section))) {
+      go('orders',date);
+      return;
+    }
     dayInput.value = date;
     view.replaceChildren();
     I18n.bind(notice, 'textContent', '', '');
@@ -307,21 +337,27 @@
         const controller = section === 'scan' ? ScanIntake : TextIntake;
         const initialText = section === 'scan' ? scanTransfer : undefined;
         scanTransfer = undefined;
-        await controller.open(panel, { date, catalog, initialText, onCancel: () => go('orders', date),
+        await controller.open(panel, { date, catalog, initialText, scope, onCancel: () => go('orders', date),
           onScan: transfer => { scanTransfer = transfer; go('scan',date); },
           onSave: async (draft, importId) => {
-            await Ledger.confirmTextOrder(window.localStorage, OrderCatalog.link(draft, catalog), importId);
-            if (section === 'scan' && draft.textDraftDate) TextIntake.clearTransferred(importId,draft.sourceText,draft.textDraftDate);
+            const linked = OrderCatalog.link(draft, catalog);
+            if (access.cloud) {
+              const saved = await Delivery.importOrder(Ledger.buildTextOrder(linked,importId));
+              if (draft.sourceImageId) rememberPhoto(saved.id,draft.sourceImageId);
+            } else await Ledger.confirmTextOrder(window.localStorage,linked,importId);
+            if (section === 'scan' && draft.textDraftDate) TextIntake.clearTransferred(importId,draft.sourceText,draft.textDraftDate,scope);
             go('orders', draft.date);
           }
         });
         return;
       }
       Intake.open(panel, {
-        date, catalog,
+        date, catalog, scope,
         onCancel: () => go('orders', date),
-        onSave: draft => {
-          Ledger.addOrder(window.localStorage, catalog ? OrderCatalog.link(draft, catalog) : draft);
+        onSave: async (draft,importId) => {
+          const linked = catalog ? OrderCatalog.link(draft, catalog) : draft;
+          if (access.cloud) await Delivery.importOrder(Ledger.buildOrder(linked,importId));
+          else Ledger.addOrder(window.localStorage,linked);
           go('orders', draft.date);
         }
       });
@@ -375,16 +411,10 @@
   });
   if (!location.hash) history.replaceState(null, '', '#orders/' + Ledger.today());
   if (shared) {
-    fetch('/api/role').then(response=>response.json()).then(({role})=>{
-      if (role==='staff') {
-        document.querySelector('[data-nav="settings"]').hidden=true;
-        if (locationState().section==='settings') go('orders',locationState().date);
-      }
-    }).catch(()=>{});
     let checking=false;
     setInterval(async()=>{
       const {section,date}=locationState();
-      if (checking || document.hidden || document.querySelector('dialog[open]') || !['orders','order','picking'].includes(section)) return;
+      if (!access || checking || document.hidden || document.querySelector('dialog[open]') || !['orders','order','picking'].includes(section)) return;
       checking=true;
       const version=renderNumber;
       try {
@@ -403,5 +433,12 @@
     },2000);
   }
   view.tabIndex = -1;
-  render();
+  ShopAccess.ready.then(role=>{
+    if (!role) return;
+    access = role;
+    canImport = !role.cloud || role.role !== 'staff' || Boolean(role.canImport);
+    if (role.cloud) scope = 'cloud:' + role.shopId + ':' + role.id + ':';
+    document.querySelector('[data-nav="settings"]').hidden = role.role === 'staff';
+    render();
+  });
 })();

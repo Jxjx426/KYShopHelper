@@ -3,7 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {openBook} = require('./shared.cjs');
-const {deliver,total} = require('./fulfillment');
+const {deliver,total,finalTotals} = require('./fulfillment');
+test('live delivery previews match original tenth-ringgit rounding after the line subtotal',()=>{
+  assert.deepEqual(finalTotals('1.04'),{total:'1.00',rounding:'-0.04'});
+  assert.deepEqual(finalTotals('1.05'),{total:'1.10',rounding:'0.05'});
+  assert.deepEqual(finalTotals('1.99'),{total:'2.00',rounding:'0.01'});
+});
 test('round per delivered line, count shortages as zero and block incomplete totals',()=>{
   const item = {billingUnit:'kg'};
   const line = deliver(item,{action:'deliver',quantity:'5',unit:'g',price:'1.00'});

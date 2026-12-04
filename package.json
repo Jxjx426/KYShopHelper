@@ -2,7 +2,18 @@
   "name": "ky-shop-helper",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node serve.cjs", "test": "node --test" },
-  "dependencies": { "sharp": "0.35.5" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node serve.cjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0",
+    "pdfjs-dist": "6.5.438",
+    "pdfkit": "0.20.2",
+    "pg": "8.23.1",
+    "sharp": "0.35.5"
+  }
 }

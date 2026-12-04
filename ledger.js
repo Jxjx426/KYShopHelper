@@ -154,14 +154,13 @@
     return order;
   }
 
-  async function confirmTextOrder(storage, input, importId) {
+  function buildTextOrder(input, importId) {
     if (!validId(importId) || importId.length > 100 || !validId(input?.restaurantId) ||
         typeof input.sourceText !== "string" || !input.sourceText.trim() ||
         input.sourceText.length > (input.sourceImageId ? 650000 : 20000)) {
       throw new Error("请先核对文字单。");
     }
     const id = "text-" + importId;
-    const key = orderPrefix + id;
     const sourceRows = input.sourceText.split(/\r\n?|\n/);
     if (sourceRows.length > 200) throw new Error("请先核对文字单。");
     const order = buildOrder(input, id);
@@ -184,6 +183,13 @@
       if (part !== 1) line.sourcePart = part;
       line.id = id + "-" + n + (part === 1 ? "" : "-" + part);
     }
+    return order;
+  }
+
+  async function confirmTextOrder(storage, input, importId) {
+    const order = buildTextOrder(input, importId);
+    const id = order.id;
+    const key = orderPrefix + id;
     function save() {
       const existing = loadOrder(storage, id);
       if (existing) {
@@ -217,7 +223,7 @@
     return order;
   }
 
-  const api = { readOrders, addOrder, confirmTextOrder, setPicked, today };
+  const api = { readOrders, addOrder, buildOrder, buildTextOrder, confirmTextOrder, setPicked, today };
   globalThis.Ledger = api;
   if (typeof module !== "undefined" && module.exports) module.exports = {...api,decodeOrder};
 })();

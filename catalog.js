@@ -254,4 +254,4 @@ function resolvePrice(catalog, restaurantId, productId, billingUnit) {
   return product?.units.find(row => row.billingUnit === billingUnit)?.price ?? null;
 }
 
-module.exports = { createCatalogStore, validateCatalog, resolvePrice };
+module.exports = { createCatalogStore, validateCatalog, resolvePrice, normalize };
