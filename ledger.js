@@ -219,5 +219,5 @@
 
   const api = { readOrders, addOrder, confirmTextOrder, setPicked, today };
   globalThis.Ledger = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = {...api,decodeOrder};
 })();

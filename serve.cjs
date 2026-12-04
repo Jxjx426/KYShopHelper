@@ -12,6 +12,8 @@ const { createCatalogStore } = require('./catalog.js');
 const { createScanService } = require('./scan-service.cjs');
 
 const pages = new Map([
+  ['fulfillment.js','text/javascript'],
+  ['delivery.js','text/javascript'],
   ['index.html', 'text/html'],
   ['styles.css', 'text/css'],
   ['app.js', 'text/javascript'],
@@ -35,6 +37,7 @@ const port = Number(process.env.PORT || 4173);
 const directory = process.env.KYSHOP_DATA_DIR || path.join(__dirname, '.private');
 const catalog = createCatalogStore(path.join(directory, 'catalog.json'));
 const scanner = createScanService(directory);
+let book;
 
 function sendJson(response, status, payload) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
@@ -56,7 +59,7 @@ async function readJson(request, limit) {
 
 const server = http.createServer(async (request, response) => {
   const route = request.url.split('?')[0];
-  if (route === '/api/catalog' || route === '/api/scan') {
+  if (route === '/api/catalog' || route === '/api/scan' || route === '/api/orders') {
     const localPort = server.address().port;
     const authority = request.headers.host;
     if (!['127.0.0.1:' + localPort, 'localhost:' + localPort].includes(authority) ||
@@ -65,6 +68,10 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 403, { error: '请从本机单簿打开。' });
     }
     try {
+      if (route === '/api/orders') {
+        book ||= require('./shared.cjs').openBook(directory);
+        if (request.method === 'GET') return sendJson(response,200,book.list(new URL(request.url,'http://localhost').searchParams.get('day')));
+      }
       if (route === '/api/catalog' && request.method === 'GET') return sendJson(response, 200, catalog.read());
       if (request.method !== 'POST') return sendJson(response, 405, { error: '操作无效。' });
       if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
@@ -72,6 +79,7 @@ const server = http.createServer(async (request, response) => {
       }
       const change = await readJson(request, route === '/api/scan' ? 7 * 1024 * 1024 : 1024 * 1024);
       if (!change || typeof change !== 'object') return sendJson(response, 400, {error:'缺少资料。'});
+      if (route === '/api/orders') return sendJson(response,200,book.write(change));
       if (route === '/api/scan') return sendJson(response, 200, await scanner.scan(change,catalog.read()));
       return sendJson(response, 200, catalog.save(change));
     } catch (error) {
