@@ -57,17 +57,31 @@ async function readJson(request, limit) {
   catch { throw Object.assign(new Error('资料格式无效。'), {statusCode: 400}); }
 }
 
-const server = http.createServer(async (request, response) => {
+const team=require('./team.cjs').teamConfig(directory);
+async function handle(request, response) {
   const route = request.url.split('?')[0];
-  if (route === '/api/catalog' || route === '/api/scan' || route === '/api/orders') {
+  const role=team ? team.role(request.headers.authorization) : 'owner';
+  if (!role) {
+    response.setHeader('WWW-Authenticate','Basic realm="ShopHelper", charset="UTF-8"');
+    return sendJson(response,401,{error:'Sign in'});
+  }
+  if (route === '/api/catalog' || route === '/api/scan' || route === '/api/orders' || route === '/api/history' || route === '/api/role') {
     const localPort = server.address().port;
     const authority = request.headers.host;
-    if (!['127.0.0.1:' + localPort, 'localhost:' + localPort].includes(authority) ||
+    const allowed=team ? authority===team.origin.host : ['127.0.0.1:' + localPort, 'localhost:' + localPort].includes(authority);
+    const origin=team ? team.origin.origin : 'http://' + authority;
+    if (!allowed ||
         request.headers['sec-fetch-site'] === 'cross-site' ||
-        (request.headers.origin && request.headers.origin !== 'http://' + authority)) {
+        (request.headers.origin && request.headers.origin !== origin)) {
       return sendJson(response, 403, { error: '请从本机单簿打开。' });
     }
     try {
+      if (route==='/api/role') return sendJson(response,200,{role});
+      if (route==='/api/history') {
+        book ||= require('./shared.cjs').openBook(directory);
+        return sendJson(response,200,book.history());
+      }
+      if (role!=='owner' && route==='/api/catalog' && request.method!=='GET') return sendJson(response,403,{error:'Owner only'});
       if (route === '/api/orders') {
         book ||= require('./shared.cjs').openBook(directory);
         if (request.method === 'GET') return sendJson(response,200,book.list(new URL(request.url,'http://localhost').searchParams.get('day')));
@@ -104,9 +118,12 @@ const server = http.createServer(async (request, response) => {
   } catch {
     response.writeHead(500).end();
   }
-});
+}
+const server=team ? require('node:https').createServer(team.tls,handle) : http.createServer(handle);
 server.on('error', error => {
   console.error(error.code === 'EADDRINUSE' ? '此端口正在使用中。' : error.message);
   process.exitCode = 1;
 });
-server.listen(port, host, () => console.log('鲜配助手  http://' + host + ':' + server.address().port));
+const bindAddress=team && !['localhost','127.0.0.1'].includes(team.origin.hostname) ? '0.0.0.0' : host;
+server.listen(team ? Number(team.origin.port || 443) : port, bindAddress, () =>
+  console.log('鲜配助手  ' + (team ? team.origin.origin : 'http://' + host + ':' + server.address().port)));

@@ -26,4 +26,27 @@ test('two clients share independent edits, reject stale changes and retain a rep
   a.write({...edit,lineId:'b'});
   b.write({action:'import',order});
   assert.equal(total(a.list(date)[0].lines),'0.00');
+  assert.deepEqual(a.history().map(row=>({...row})),[{day:date,count:1}]);
+});
+
+test('backup restores prices and quantities to a separate directory without copying account files',async t=>{
+  const {copyBook}=require('./backup.cjs');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'restore-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const archive=path.join(dir,'archive'), restored=path.join(dir,'restored');
+  fs.writeFileSync(path.join(dir,'catalog.json'),JSON.stringify({revision:0,zones:[],restaurants:[],products:[],restaurantPrices:[]}));
+  fs.writeFileSync(path.join(dir,'team.json'),'private');
+  const book=openBook(dir);
+  const date='2026-12-04';
+  book.write({action:'import',order:{id:'a',restaurant:'Demo',date,createdAt:new Date().toISOString(),
+    lines:[{id:'l',name:'Test',quantity:1,unit:'kg',zone:'A',picked:false}]}});
+  book.write({orderId:'a',lineId:'l',version:0,action:'deliver',quantity:'500',unit:'g',price:'3.25'});
+  book.close();
+  await copyBook(dir,archive);
+  await copyBook(archive,restored);
+  await assert.rejects(copyBook(archive,restored),/new directory/);
+  assert.equal(fs.existsSync(path.join(restored,'team.json')),false);
+  const reopened=openBook(restored);
+  assert.equal(total(reopened.list(date)[0].lines),'1.63');
+  reopened.close();
 });

@@ -95,6 +95,24 @@
     const add = () => go(location.protocol === 'file:' ? 'new' : 'text', date);
     const addOrder = msg('＋ 接新单', '+ New order');
     heading(msg('送货单簿', 'Order book'), orders.length ? button(addOrder, 'primary', add) : null);
+    if (shared) view.append(button(msg('历史订单','History'),'quiet',async()=>{
+      try {
+        const response=await fetch('/api/history');
+        if (!response.ok) throw Error();
+        const days=await response.json();
+        const box=element('dialog','delivery');
+        box.append(element('h2','',msg('历史订单','History')));
+        if (!days.length) box.append(element('p','',msg('还没有订单','No orders yet')));
+        for (const day of days) box.append(button(day.day+' · '+day.count,'quiet',()=>{
+          box.close();
+          go('orders',day.day);
+        }));
+        box.append(button(msg('返回','Back'),'stamp',()=>box.close()));
+        box.onclose=()=>box.remove();
+        document.body.append(box);
+        box.showModal();
+      } catch { notice.textContent=I18n.t('无法读取历史订单。','Could not load history.'); }
+    }));
     if (!orders.length) {
       emptyState(msg('当天还没有订单', 'No orders for this date'), button(addOrder, 'primary', add));
       return;
@@ -356,6 +374,12 @@
   });
   if (!location.hash) history.replaceState(null, '', '#orders/' + Ledger.today());
   if (shared) {
+    fetch('/api/role').then(response=>response.json()).then(({role})=>{
+      if (role==='staff') {
+        document.querySelector('[data-nav="settings"]').hidden=true;
+        if (locationState().section==='settings') go('orders',locationState().date);
+      }
+    }).catch(()=>{});
     let checking=false;
     setInterval(async()=>{
       const {section,date}=locationState();

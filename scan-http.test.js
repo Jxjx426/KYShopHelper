@@ -71,7 +71,7 @@ function makeFixture(t) {
     async start(options = {}) {
       await stop();
       child = spawn(process.execPath, ['--require', file('mock.cjs'), path.join(__dirname, 'serve.cjs')], {
-        env: { ...process.env, KYSHOP_DATA_DIR: dir, PORT: '0', GEMINI_API_KEY: 'synth-scan-key',
+        env: { ...process.env, KYSHOP_TEAM:'', KYSHOP_DATA_DIR: dir, PORT: '0', GEMINI_API_KEY: 'synth-scan-key',
           GEMINI_MODEL: 'gemini-3.1-flash-lite', GEMINI_FREE_TIER_CONFIRMED: 'true', GEMINI_MAX_RPM: '10', ...options },
         stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
       });

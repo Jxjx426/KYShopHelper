@@ -61,6 +61,9 @@ function openBook(directory) {
       throw error;
     }
   }
-  return {list,write,close:()=>db.close()};
+  function history() {
+    return db.prepare('SELECT day,count(*) AS count FROM orders GROUP BY day ORDER BY day DESC').all();
+  }
+  return {list,write,history,close:()=>db.close()};
 }
 module.exports = {openBook};
