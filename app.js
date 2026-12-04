@@ -150,7 +150,8 @@
     if (shared) {
       const row = element('div','pick-row');
       const status = () => line.unavailable ? I18n.t('缺货','Out of stock') :
-        line.actual ? amount(line.actual.quantity,line.actual.unit) + ' · RM ' + line.actual.amount : I18n.t('配货','Pick');
+        line.actual ? amount(line.actual.quantity,line.actual.unit) + ' · RM ' + line.actual.amount :
+        line.picked ? I18n.t('补实供','Enter actual') : I18n.t('配货','Pick');
       row.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)),
         button(status,line.picked ? 'quiet' : 'stamp',()=>Delivery.edit(order,line,render)));
       row.classList.add('delivery-row');
@@ -388,9 +389,16 @@
       const version=renderNumber;
       try {
         const orders=await Delivery.read(date);
-        if (version===renderNumber && !document.querySelector('dialog[open]') && JSON.stringify(orders)!==lastOrders) render();
+        if (version===renderNumber && !document.querySelector('dialog[open]') &&
+            (JSON.stringify(orders)!==lastOrders || notice.dataset.sync==='paused')) {
+          delete notice.dataset.sync;
+          render();
+        }
       } catch {
-        if (version===renderNumber) notice.textContent=I18n.t('同步暂停，请检查连接。','Sync paused. Check connection.');
+        if (version===renderNumber) {
+          notice.dataset.sync='paused';
+          notice.textContent=I18n.t('同步暂停，请检查连接。','Sync paused. Check connection.');
+        }
       } finally { checking=false; }
     },2000);
   }

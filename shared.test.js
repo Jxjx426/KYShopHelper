@@ -12,6 +12,30 @@ test('round per delivered line, count shortages as zero and block incomplete tot
   assert.throws(()=>deliver(item,{action:'deliver',quantity:'1',unit:'包',price:'2'}));
   assert.throws(()=>deliver(item,{action:'deliver',quantity:'1',unit:'kg',price:''}));
 });
+test('team access requires the configured account and distinguishes owner from staff',t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'team-'));
+  const old=process.env.KYSHOP_TEAM;
+  t.after(()=>{
+    if (old===undefined) delete process.env.KYSHOP_TEAM;
+    else process.env.KYSHOP_TEAM=old;
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  const {teamConfig}=require('./team.cjs');
+  process.env.KYSHOP_TEAM='';
+  assert.equal(teamConfig(dir),null);
+  process.env.KYSHOP_TEAM='https://localhost:4173';
+  fs.writeFileSync(path.join(dir,'cert.pem'),'fixture');
+  fs.writeFileSync(path.join(dir,'key.pem'),'fixture');
+  fs.writeFileSync(path.join(dir,'team.json'),JSON.stringify({
+    shop:{role:'owner',password:'synthetic-owner'},picker:{role:'staff',password:'synthetic-staff'}
+  }));
+  const {role}=teamConfig(dir);
+  const basic=value=>'Basic '+Buffer.from(value).toString('base64');
+  assert.equal(role(),null);
+  assert.equal(role(basic('shop:synthetic-staff')),null);
+  assert.equal(role(basic('shop:synthetic-owner')),'owner');
+  assert.equal(role(basic('picker:synthetic-staff')),'staff');
+});
 test('two clients share independent edits, reject stale changes and retain a replayed order',t=>{
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'book-'));
   const a=openBook(dir), b=openBook(dir);

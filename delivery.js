@@ -102,7 +102,19 @@ const Delivery = (() => {
     if (sum===null || !lines.length) box.append(el('p',t('请先确认每项实供和价格。','Confirm each quantity and price first.')));
     else {
       box.append(el('h3',t('合计','Total')+' RM '+sum));
-      box.append(action(t('打印 / 保存 PDF','Print / Save PDF'),()=>{
+      const warning=el('p');
+      warning.className='error';
+      box.append(warning);
+      box.append(action(t('打印 / 保存 PDF','Print / Save PDF'),async()=>{
+        let latest;
+        try { latest=(await request(first.date)).filter(order=>order.restaurant===first.restaurant); }
+        catch { warning.textContent=t('连接失败，请重试。','Connection failed. Try again.'); return; }
+        if (!box.open) return;
+        if (JSON.stringify(latest)!==JSON.stringify(current)) {
+          warning.textContent=t('配货已改变，请重新打开送货单核对。','Picking changed. Reopen the note to check it.');
+          return;
+        }
+        warning.remove();
         box.close();
         const sheet=el('section');
         sheet.id='print-note';
