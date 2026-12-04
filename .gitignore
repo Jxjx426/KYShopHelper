@@ -1,3 +1,7 @@
 /.private/
 /.env*
 /node_modules/
+/.netlify/
+/.agents/skills/netlify-*/
+/.codex/config.toml
+/dist/

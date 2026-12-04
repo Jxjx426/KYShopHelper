@@ -12,30 +12,7 @@ const { createCatalogStore } = require('./catalog.js');
 const { createScanService } = require('./scan-service.cjs');
 const notes = require('./note-response.cjs');
 
-const pages = new Map([
-  ['node_modules/pdfjs-dist/legacy/build/pdf.mjs','text/javascript'],
-  ['node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','text/javascript'],
-  ['fulfillment.js','text/javascript'],
-  ['delivery.js','text/javascript'],
-  ['index.html', 'text/html'],
-  ['styles.css', 'text/css'],
-  ['auth.js','text/javascript'],
-  ['app.js', 'text/javascript'],
-  ['i18n.js', 'text/javascript'],
-  ['i18n-errors.js', 'text/javascript'],
-  ['intake.js', 'text/javascript'],
-  ['ledger.js', 'text/javascript'],
-  ['settings.js', 'text/javascript'],
-  ['settings.css', 'text/css'],
-  ['order-catalog.js', 'text/javascript'],
-  ['text-order.js', 'text/javascript'],
-  ['text-intake.js', 'text/javascript'],
-  ['text-intake.css', 'text/css'],
-  ['image-size.js', 'text/javascript'],
-  ['scan-image.js', 'text/javascript'],
-  ['scan-intake.js', 'text/javascript'],
-  ['scan-intake.css', 'text/css']
-]);
+const pages = require('./public-files.cjs');
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
 const directory = process.env.KYSHOP_DATA_DIR || path.join(__dirname, '.private');
@@ -159,7 +136,7 @@ server.listen(team ? Number(team.origin.port || 443) : port, bindAddress, () =>
 if (livePort && port && !team) {
   const db=require('./legacy-cloud.cjs').openLegacy();
   const shopId=require('node:crypto').createHash('sha256').update(new URL(process.env.SUPABASE_URL).origin).digest('hex').slice(0,20);
-  const dispatch=require('./live-api.cjs').createLiveApi(db,shopId,createScanService(path.join(directory,'live',shopId)));
+  const dispatch=require('./live-api.cjs').createLiveApi(db,shopId,createScanService(path.join(directory,'live',shopId),{cloudDb:db}));
   const live=http.createServer(async (req,res)=>{
     const route=req.url.split('?')[0];
     const origin='http://'+host+':'+livePort;

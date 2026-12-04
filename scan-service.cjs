@@ -46,6 +46,7 @@ async function prepareImage(image) {
 function createScanService(directory, options = {}) {
   const engine = options.engine || require('./ai-engine.cjs');
   const now = options.now || Date.now;
+  const cloud = options.cloudDb && require('./scan-cloud.cjs').createCloudScans(options.cloudDb,{engine,now,quotaDay,failure});
   const pending = new Map();
   let db;
   function store() {
@@ -108,14 +109,15 @@ function createScanService(directory, options = {}) {
       if (existing.content !== content) throw failure('conflict',409,'此操作编号已用于其他内容。');
       return existing.promise;
     }
-    const prior = reserve(id, content, force, config);
-    if (prior) return prior;
     const promise = (async () => {
+      const prior = cloud ? await cloud.reserve(id,content,force,config) : reserve(id,content,force,config);
+      if (prior) return prior;
       try {
         const raw = await engine.requestExtraction(input);
         checkReview(raw);
         const encoded = JSON.stringify(raw);
-        transaction(conn => {
+        if (cloud) await cloud.complete(id,encoded);
+        else transaction(conn => {
           conn.prepare('INSERT OR REPLACE INTO cache VALUES(?,?)').run(content,encoded);
           conn.prepare('UPDATE attempts SET result=? WHERE id=?').run(encoded,id);
         });
@@ -126,7 +128,8 @@ function createScanService(directory, options = {}) {
         const status = code === 'quota' ? 429 : code === 'disabled' ? 503 : 502;
         const message = code === 'interrupted' ? '识别中断，草稿已保留。' : error.message;
         const until = retry ? now() + retry * 1000 : 0;
-        transaction(conn => {
+        if (cloud) await cloud.fail(id,{code,status,message,until});
+        else transaction(conn => {
           conn.prepare('UPDATE attempts SET error=? WHERE id=?').run(JSON.stringify({code,status,message,until}),id);
           if (until) conn.prepare('INSERT INTO limits VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until_ms=max(until_ms,excluded.until_ms)').run(until);
         });

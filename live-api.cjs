@@ -9,7 +9,8 @@ function problem(statusCode,message,code) {
 }
 
 // Match the original ShopHelper login policy and shared login counters (d62d3ed).
-// Each local server process owns its own sign-ins and checks current roles on every request.
+// Keep sign-ins in the shop database across function instances. Namespace
+// the digest so the two applications still have independent sign-ins.
 async function authenticate(db,body) {
   const username=String(body.username || 'owner').trim().toLowerCase();
   if (username.length>32 || typeof body.password!=='string' || body.password.length>128) throw problem(400,'登录资料无效');
@@ -31,32 +32,33 @@ async function authenticate(db,body) {
 }
 
 function createLiveApi(db,shopId,scanner) {
-  const sessions=new Map();
   return async function dispatch(req,res,path,body) {
     const token=(req.headers.cookie || '').match(/(?:^|;\s*)ky_live=([a-f0-9]{64})(?:;|$)/)?.[1];
-    const key=digest(token || '');
+    const key='ky2:'+digest(token || '');
     const post=req.method==='POST';
     const cookie='; HttpOnly; SameSite=Strict; Path=/api'+(req.socket.encrypted ? '; Secure' : '');
     if (path==='/api/logout' && post) {
-      sessions.delete(key);
+      if (token) await db.transaction(({query})=>query('DELETE FROM sessions WHERE token_hash=$1',[key]),true);
       res.setHeader('Set-Cookie','ky_live=; Max-Age=0'+cookie);
       return {ok:true};
     }
     if (path==='/api/login' && post) {
       const id=await authenticate(db,body);
       const fresh=crypto.randomBytes(32).toString('hex');
-      sessions.delete(key);
-      for (const [name,entry] of sessions) if (entry.until<=Date.now()) sessions.delete(name);
-      sessions.set(digest(fresh),{id,until:Date.now()+12*3600000});
+      await db.transaction(async ({query})=>{
+        await query("DELETE FROM sessions WHERE token_hash=$1 OR (token_hash LIKE 'ky2:%' AND expires_at<=now())",[key]);
+        await query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')",['ky2:'+digest(fresh),id]);
+      },true);
       res.setHeader('Set-Cookie','ky_live='+fresh+cookie);
       return {ok:true};
     }
-    const session=sessions.get(key);
-    if (!session || session.until<=Date.now()) throw problem(401,'请登录');
+    if (!token) throw problem(401,'请登录');
+    let actor;
     const day=new URL(req.url,'http://localhost').searchParams.get('day');
     const result=await db.transaction(async tx=>{
-      const user=(await tx.query("SELECT id,name,role,can_import,can_finalize FROM users WHERE id=$1 AND active AND role IN ('owner','admin','staff')",[session.id])).rows[0];
+      const user=(await tx.query("SELECT u.id,u.name,u.role,u.can_import,u.can_finalize FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND u.role IN ('owner','admin','staff')",[key])).rows[0];
       if (!user) throw problem(401,'请重新登录');
+      actor=user.id;
       const manage=user.role!=='staff';
       const canImport=manage || user.can_import;
       if (!post) {
@@ -113,7 +115,7 @@ function createLiveApi(db,shopId,scanner) {
       }
       throw problem(403,'此账号没有操作权限');
     },post && path!=='/api/scan');
-    if (path==='/api/scan') return scanner.scan(body,result,session.id);
+    if (path==='/api/scan') return scanner.scan(body,result,actor);
     return result;
   };
 }

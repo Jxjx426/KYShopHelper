@@ -1,0 +1,25 @@
+'use strict';
+module.exports = new Map([
+  ['node_modules/pdfjs-dist/legacy/build/pdf.mjs','text/javascript'],
+  ['node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','text/javascript'],
+  ['fulfillment.js','text/javascript'],
+  ['delivery.js','text/javascript'],
+  ['index.html', 'text/html'],
+  ['styles.css', 'text/css'],
+  ['auth.js','text/javascript'],
+  ['app.js', 'text/javascript'],
+  ['i18n.js', 'text/javascript'],
+  ['i18n-errors.js', 'text/javascript'],
+  ['intake.js', 'text/javascript'],
+  ['ledger.js', 'text/javascript'],
+  ['settings.js', 'text/javascript'],
+  ['settings.css', 'text/css'],
+  ['order-catalog.js', 'text/javascript'],
+  ['text-order.js', 'text/javascript'],
+  ['text-intake.js', 'text/javascript'],
+  ['text-intake.css', 'text/css'],
+  ['image-size.js', 'text/javascript'],
+  ['scan-image.js', 'text/javascript'],
+  ['scan-intake.js', 'text/javascript'],
+  ['scan-intake.css', 'text/css']
+]);

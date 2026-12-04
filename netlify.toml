@@ -1,0 +1,22 @@
+[build]
+command = "node scripts/prepare-netlify-sharp.cjs && node scripts/build-site.cjs"
+publish = "dist"
+
+[build.environment]
+NODE_VERSION = "24"
+
+[functions]
+directory = "netlify/functions"
+node_bundler = "esbuild"
+external_node_modules = ["pg", "sharp", "pdfkit", "pdf-lib", "decimal.js"]
+# Netlify's Windows tracer can omit external packages required by bundled CJS.
+# Keep the server dependency tree explicit so browser assets and host binaries stay out.
+included_files = ["assets/pdf-fonts/**", "assets/supabase-ca.crt", "node_modules/@img/{colour,sharp-linux-x64,sharp-libvips-linux-x64}/**", "node_modules/{pg,pg-*,pgpass,postgres-*,split2,xtend,sharp,detect-libc,semver,decimal.js}/**", "node_modules/{@noble,@pdf-lib,@swc,base64-js,brotli,clone,dfa,fast-deep-equal,fflate,fontkit,linebreak,pako,pdf-lib,pdfkit,png-js,restructure,tiny-inflate,tslib,unicode-properties,unicode-trie}/**"]
+
+[[headers]]
+for = "/*"
+[headers.values]
+X-Content-Type-Options = "nosniff"
+X-Frame-Options = "DENY"
+Referrer-Policy = "no-referrer"
+Cache-Control = "no-cache"

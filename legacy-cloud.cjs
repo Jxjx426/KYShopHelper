@@ -8,7 +8,7 @@ function openLegacy() {
   const url = new URL(process.env.DATABASE_URL);
   for (const key of ['sslmode','sslcert','sslkey','sslrootcert']) url.searchParams.delete(key);
   const certificate = process.env.SHOP_DB_CA_FILE;
-  const ca = certificate ? fs.readFileSync(path.resolve(__dirname, certificate),'utf8') : undefined;
+  const ca = certificate ? fs.readFileSync(path.resolve(process.env.LAMBDA_TASK_ROOT || __dirname, certificate),'utf8') : undefined;
   const pool = new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true,ca},
     max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:15000});
   pool.on('error',()=>console.warn('Supabase connection closed.'));

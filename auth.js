@@ -85,7 +85,7 @@
       bar.append(account.cloud ? element('strong','正式账本','Live shop') : element('strong','本机试单','Local trials'));
       const link=account.cloud ? element('a','打开本机','Local book') : element('a','进入正式账本','Open live shop');
       link.href='http://127.0.0.1:'+(account.cloud?account.localPort:account.livePort)+'/';
-      bar.append(link);
+      if (account.localPort || account.livePort) bar.append(link);
       if (account.cloud) {
         const logout=element('button','退出','Sign out');
         logout.className='settings-link';
