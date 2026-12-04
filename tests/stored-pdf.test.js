@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
-const {officialNote} = require('./stored-pdf.cjs');
+const {officialNote} = require('../stored-pdf.cjs');
 
 const original = Buffer.from('%PDF-1.7\nsynthetic archived bytes\n%%EOF');
 const hash = createHash('sha256').update(original).digest('hex');

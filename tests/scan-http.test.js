@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const sharp = require('sharp');
-const { createCatalogStore } = require('./catalog');
+const { createCatalogStore } = require('../catalog');
 
 // Synthetic image and review fixtures from the pinned ShopHelper imports tests (d62d3ed).
 async function blankForm(width, height) {
@@ -70,7 +70,7 @@ function makeFixture(t) {
   return {
     async start(options = {}) {
       await stop();
-      child = spawn(process.execPath, ['--require', file('mock.cjs'), path.join(__dirname, 'serve.cjs')], {
+      child = spawn(process.execPath, ['--require', file('mock.cjs'), path.join(__dirname, '..', 'serve.cjs')], {
         env: { ...process.env, KYSHOP_TEAM:'', KYSHOP_DATA_DIR: dir, PORT: '0', GEMINI_API_KEY: 'synth-scan-key',
           GEMINI_MODEL: 'gemini-3.1-flash-lite', GEMINI_FREE_TIER_CONFIRMED: 'true', GEMINI_MAX_RPM: '10', ...options },
         stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,

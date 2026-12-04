@@ -124,13 +124,15 @@ async function handle(request, response) {
         return sendJson(response, status, {code:error.statusCode ? error.code || 'invalid_input' : 'interrupted',
           error:error.statusCode ? error.message : '未能完成识别，草稿已保留。',retryAfter:error.retryAfter || 0});
       }
+      if (route==='/api/orders' && error.code==='discrepancy_required') return sendJson(response,status,{
+        code:error.code,token:error.token,message:error.message,messageEn:error.messageEn,error:error.message});
       return sendJson(response, status, {error: status >= 500 ? '无法读写本机店铺资料。' : error.message});
     }
   }
   return servePage(request,response,route);
 }
 async function servePage(request,response,route) {
-  const file = route === '/' ? 'index.html' : route.slice(1);
+  const file = route === '/' ? 'index.html' : route.slice(1).replace(/^pdfjs\//,'node_modules/pdfjs-dist/legacy/build/');
   if (!pages.has(file) || !['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(404).end();
     return;
@@ -182,7 +184,7 @@ if (livePort && port && !team) {
       const status=error.statusCode || 503;
       const message=error.statusCode ? error.message : '旧店暂时无法完成操作，请重试。';
       return sendJson(res,status,{cloud:true,error:message,message,code:error.statusCode ? error.code : 'unavailable',
-        token:error.statusCode ? error.token : undefined,retryAfter:error.retryAfter || 0});
+        messageEn:error.statusCode ? error.messageEn : undefined,token:error.statusCode ? error.token : undefined,retryAfter:error.retryAfter || 0});
     }
   });
   live.on('error',()=>console.error('正式单簿启动失败，请检查端口。'));

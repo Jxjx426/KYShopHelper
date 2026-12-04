@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {readCatalog,listOrders,history} = require('./legacy-read.cjs');
-const {total} = require('./fulfillment.js');
+const {readCatalog,listOrders,history} = require('../legacy-read.cjs');
+const {total} = require('../fulfillment.js');
 
 test('legacy catalog revision includes removal of a special price and retains inactive products',async()=>{
   const snapshot = {

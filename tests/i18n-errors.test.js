@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const englishLedgerError = require('./i18n-errors.js');
+const englishLedgerError = require('../i18n-errors.js');
 
 test('known validation and storage errors keep their specific actions', () => {
   assert.equal(englishLedgerError('请填写餐馆名'), 'Enter a restaurant name.');

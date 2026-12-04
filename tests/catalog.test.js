@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { createCatalogStore, resolvePrice } = require('./catalog');
+const { createCatalogStore, resolvePrice } = require('../catalog');
 
 function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shop-catalog-test-'));

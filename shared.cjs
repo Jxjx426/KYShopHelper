@@ -2,6 +2,7 @@
 const {mkdirSync} = require('node:fs');
 const path = require('node:path');
 const {deliver} = require('./fulfillment.js');
+const {confirmSupply} = require('./supply-warning.cjs');
 const {decodeOrder} = require('./ledger.js');
 
 function problem(message,statusCode=400) {
@@ -50,8 +51,19 @@ function openBook(directory) {
         const index = order.lines.findIndex(item=>item.id===change.lineId);
         const line = order.lines[index];
         if (!line || change.version !== line.version) throw problem('conflict',409);
-        try { order.lines[index] = {...deliver(line,change),version:line.version+1}; }
-        catch { throw problem('invalid_amount'); }
+        let next;
+        if (change.action==='pick') {
+          if (typeof change.picked!=='boolean' || line.unavailable || (!change.picked && line.actual)) throw problem('conflict',409);
+          next={...line,picked:change.picked};
+        } else {
+          if (change.action==='deliver' && (!line.picked || line.unavailable)) throw problem('pick_required',409);
+          try { next=deliver(line,change); }
+          catch { throw problem('invalid_amount'); }
+          if (change.action==='deliver') {
+            confirmSupply({ordered_quantity:line.quantity,ordered_unit:line.unit},next.actual,{},change);
+          }
+        }
+        order.lines[index]={...next,version:line.version+1};
         update.run(JSON.stringify(order),order.id);
       }
       db.exec('COMMIT');

@@ -128,20 +128,22 @@
     }
     const entries = Array.from(restaurants.values(), tickets => {
       const lines = tickets.flatMap(ticket => ticket.lines);
-      const pending = lines.filter(line => !line.picked).length;
-      const priority = pending === 0 ? 2 : pending === lines.length ? 1 : 0;
-      return { order: tickets[0], total: lines.length, pending, priority };
+      const waiting=shared ? lines.filter(line=>line.picked && !line.actual && !line.unavailable).length : 0;
+      const pending = lines.filter(line => !line.picked).length + waiting;
+      const priority = pending === 0 ? 2 : pending === lines.length && !waiting ? 1 : 0;
+      return { order: tickets[0], total: lines.length, pending, waiting, priority };
     });
     entries.sort((left, right) => left.priority - right.priority);
-    entries.forEach(({ order, total, pending }) => {
+    entries.forEach(({ order, total, pending, waiting }) => {
       const row = element('article', 'entry');
       const main = element('div', 'entry-main');
       main.append(element('h2', 'row-name', order.restaurant));
-      const progress = () => pending === 0 ? I18n.t('已配齐 · ' + total + ' 样', 'Picked · ' + items(total)) :
+      const progress = () => waiting ? pickingProgress(pending-waiting,waiting) :
+        pending === 0 ? I18n.t('已处理 · ' + total + ' 样', 'Done · ' + items(total)) :
         pending === total ? I18n.t(pending + ' 样待配', items(pending) + ' to pick') : remaining(pending);
       main.append(element('p', 'sub', progress));
       const label = pending === 0 ? msg('看订单', 'View order') :
-        pending === total ? msg('去配货', 'Start picking') : msg('继续配货', 'Keep picking');
+        pending === total && !waiting ? msg('去配货', 'Start picking') : msg('继续配货', 'Keep picking');
       const action = button(label, pending ? 'stamp entry-action' : 'quiet entry-action', () => go('order', date, order.id));
       I18n.bind(action, 'aria-label', () => order.restaurant + I18n.t('，', ', ') + label());
       row.append(main);
@@ -155,16 +157,58 @@
     });
   }
 
+  function pickingProgress(left,waiting) {
+    return [left && I18n.t(left+' 样待拿',left+' to pick'),
+      waiting && I18n.t(waiting+' 样待填实供',waiting+' awaiting actuals')].filter(Boolean).join(' · ') ||
+      I18n.t('已处理','Done');
+  }
+
   function pickBox(order, line, label) {
     if (shared) {
-      const row = element('div','pick-row');
-      const status = () => line.unavailable ? I18n.t('缺货','Out of stock') :
-        line.actual ? amount(line.actual.quantity,line.actual.unit) + ' · RM ' + line.actual.amount :
-        line.picked ? I18n.t('补实供','Enter actual') : I18n.t('配货','Pick');
-      const action = button(status,line.picked ? 'quiet' : 'stamp',()=>Delivery.edit(order,line,render,access));
-      action.disabled = Boolean(order.finalizedDocumentId);
-      row.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)),action);
-      row.classList.add('delivery-row');
+      const row = element('div','pick-row delivery-row');
+      const locked=Boolean(order.finalizedDocumentId);
+      const check=element('input');
+      check.type='checkbox';
+      check.checked=line.picked && !line.unavailable;
+      check.disabled=locked || line.unavailable;
+      I18n.bind(check,'aria-label',()=>I18n.t('已拿货','Picked')+' · '+order.restaurant+' · '+productName(line));
+      const item=element('label','pick-item');
+      const detail=element('span','pick-detail');
+      detail.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)));
+      item.append(check,detail);
+      async function mark(type,picked) {
+        check.disabled=action.disabled=true;
+        try {
+          await Delivery.mark(order,line,type,picked);
+          await render();
+        } catch (error) {
+          check.checked=line.picked && !line.unavailable;
+          check.disabled=locked || line.unavailable;
+          action.disabled=locked;
+          I18n.bind(notice,'textContent',()=>error.message);
+        }
+      }
+      check.onchange=()=>{
+        if (!check.checked && line.actual) {
+          if (!window.confirm(I18n.t('撤销拿货并清除这项实供和金额？','Unpick and clear the delivered quantity and amount?'))) {
+            check.checked=true;
+            return;
+          }
+          return mark('reset');
+        }
+        return mark('pick',check.checked);
+      };
+      const status=()=>line.unavailable ? I18n.t('缺货','Out of stock')+(locked?'':I18n.t(' · 恢复',' · Restore')) :
+        !line.picked ? I18n.t('缺货','Out of stock') :
+        line.actual ? amount(line.actual.quantity,line.actual.unit)+' · RM '+line.actual.amount :
+        I18n.t('填实供','Enter actual');
+      const action=button(status,line.picked && !line.actual && !line.unavailable ? 'stamp':'quiet',()=>{
+        if (line.unavailable) return mark('reset');
+        if (line.picked) return Delivery.edit(order,line,render,access);
+        if (window.confirm(label()+' · '+I18n.t('确认缺货？','Mark out of stock?'))) return mark('missing');
+      });
+      action.disabled=locked;
+      row.append(item,action);
       return row;
     }
     const row = element('label', 'pick-row' + (line.picked ? ' is-picked' : ''));
@@ -232,8 +276,10 @@
     }
     const lines = orders.flatMap(order => order.lines);
     const left = lines.filter(line => !line.picked).length;
-    tableHead(singleOrder ? msg('商品', 'Products') : msg(orders.length + ' 张订单', orders.length + (orders.length === 1 ? ' order' : ' orders')),
-      left ? () => remaining(left) : msg('已配齐', 'All picked'));
+    const waiting=shared ? lines.filter(line=>line.picked && !line.actual && !line.unavailable).length : 0;
+    tableHead(shared ? msg('勾选已拿货','Tick when picked') :
+      singleOrder ? msg('商品', 'Products') : msg(orders.length + ' 张订单', orders.length + (orders.length === 1 ? ' order' : ' orders')),
+      ()=>pickingProgress(left,waiting));
     for (const [zone, records] of groups(orders)) {
       const group = element('section', 'group');
       group.append(element('h2', 'zone-title', zone === '未分区' ? msg(zone, 'Unassigned') : zone));
@@ -243,7 +289,7 @@
       }
       view.append(group);
     }
-    if (singleOrder && left === 0) view.append(button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date)));
+    if (singleOrder && left === 0 && !waiting) view.append(button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date)));
     if (singleOrder) {
       for (const order of orders) {
         const photos = access.cloud ? photoKeys(order.id) : order.sourceImageId ? [order.sourceImageId] : [];
@@ -502,6 +548,7 @@
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   });
+  document.addEventListener('note-finalized',()=>render());
   window.addEventListener('storage', event => {
     if (event.key === I18n.storageKey) return;
     if (!['new', 'text', 'scan', 'settings'].includes(locationState().section)) render();

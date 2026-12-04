@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {PDFDocument}=require('pdf-lib');
-const {parameters,selectSources,sendNote}=require('./note-response.cjs');
+const {parameters,selectSources,sendNote}=require('../note-response.cjs');
 
 const days=[{day:'2026-12-01',id:'a'},{day:'2026-12-03',id:'b'}];
 const rows=days.map(({day,id})=>({id,date:day,restaurant:'茶室',restaurantId:'r',lines:[]}));

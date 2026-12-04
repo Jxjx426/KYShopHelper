@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {renderNote} = require('./note-pdf.cjs');
+const {renderNote} = require('../note-pdf.cjs');
 
 const item = {
   name:'黄瓜',english_name:'Cucumber',quantity:'1',unit:'kg',priceSnapshot:'3.25',

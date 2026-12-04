@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./scan-image.js');
+require('../scan-image.js');
 
 test('rejects animated PNG and WebP originals before the canvas can flatten them', async () => {
   const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);

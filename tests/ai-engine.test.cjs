@@ -3,7 +3,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
-const {extract, requestExtraction, reviewExtraction, isValidExtraction} = require('./ai-engine.cjs');
+const {extract, requestExtraction, reviewExtraction, isValidExtraction} = require('../ai-engine.cjs');
 
 const catalog = {
   restaurants: [{id: 'shop', name: 'Test cafe', aliases: ['Sample']}],

@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {saveCatalog} = require('./live-catalog.cjs');
-const {readCatalog} = require('./legacy-read.cjs');
+const {saveCatalog} = require('../live-catalog.cjs');
+const {readCatalog} = require('../legacy-read.cjs');
 
 const owner = {id:'owner',role:'owner'};
 const zone = {id:'z',name:'Shelf',active:true,sort_order:1,version:1};

@@ -99,19 +99,12 @@ function createLiveApi(db,shopId,scanner) {
             size+=source.official.bytes.length;
             if (size>128*1024*1024) throw problem(413,'文件太大，请分批选择日期');
           }
-          const drafts=sources.filter(source=>!source.official);
-          if (!drafts.length) return sources;
-          const shopName=(await tx.query('SELECT name FROM shop WHERE id=1')).rows[0]?.name || '';
-          for (const draft of drafts) draft.shopName=shopName;
-          if (lang==='en') {
-            const names=new Map((await tx.query('SELECT id,english_name FROM products')).rows.map(p=>[p.id,p.english_name]));
-            for (const draft of drafts) for (const line of draft.orders[0].lines) line.english_name=names.get(line.productId);
-          }
-          return sources;
+          return notes.hydrateDrafts(tx,sources,lang);
         }
         if (path==='/api/orders' && /^\d{4}-\d{2}-\d{2}$/.test(day)) return legacy.listOrders(tx.query,day);
       } else {
         if (req.headers['x-shop-user']!==user.id) throw problem(409,'登录账号已改变，请刷新。');
+        if (path==='/api/finalize' && (manage || user.can_finalize)) return require('./finalize.cjs').finalize(tx,user,body);
         if (path==='/api/catalog' && manage) return require('./live-catalog.cjs').saveCatalog(tx,user,body);
         if (path==='/api/orders' && req.headers['x-shop-book']==='cloud' && (body.action!=='import' || canImport)) {
           return require('./live-orders.cjs').writeOrder(tx,user,body);

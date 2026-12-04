@@ -14,9 +14,9 @@ const Delivery = (() => {
       if (response.ok) return result;
       const append = result.code === 'append_required';
       const discrepancy = result.code === 'discrepancy_required';
-      if (access.cloud && change && result.token && (append || discrepancy)) {
+      if (change && result.token && (append || discrepancy)) {
         const question = append ? 'This restaurant already has an order that day. Appending the same items again increases the quantities. Append?'
-          : 'The delivery differs from the order. Save these changes?';
+          : result.messageEn || 'The delivery differs from the order. Save these changes?';
         if (!window.confirm(t(result.message || result.error,question))) {
           throw Error(t('已取消。','Cancelled.'));
         }
@@ -65,7 +65,12 @@ const Delivery = (() => {
     button.onclick=handler;
     return button;
   }
+  async function mark(order,line,type,picked) {
+    return request(order.date,{orderId:order.id,lineId:line.id,version:line.version,taskVersion:line.taskVersion,
+      action:type,picked,requestId:crypto.randomUUID()});
+  }
   function edit(order,line,refresh,access) {
+    if (!line.picked || line.unavailable || order.finalizedDocumentId) return;
     const box=dialog(order.restaurant+' · '+I18n.product(line));
     box.append(el('p',t('订购 ','Ordered ')+line.quantity+' '+I18n.unit(line.unit)));
     const billing=line.billingUnit || line.unit;
@@ -98,7 +103,6 @@ const Delivery = (() => {
       try {
         const change={orderId:order.id,lineId:line.id,version:line.version,taskVersion:line.taskVersion,action:type,
           quantity:quantity.value.trim(),unit:units.value,price:price.value.trim()};
-        if (type==='pick') change.picked=!line.picked;
         const fingerprint=JSON.stringify(change);
         if (access.cloud && previous!==fingerprint) requestId=crypto.randomUUID();
         previous=fingerprint;
@@ -108,15 +112,9 @@ const Delivery = (() => {
       } catch (cause) { error.textContent=cause.message; }
       finally { box.inert=false; }
     }
-    if (access.cloud && line.unavailable) {
-      controls.append(action(t('取消缺货','Restore item'),()=>save('reset'),'primary'));
-      for (const field of box.querySelectorAll('.field')) field.hidden=true;
-    } else {
-      controls.append(action(t('确认','Save'),()=>save('deliver'),'primary'),action(t('缺货','Out of stock'),()=>save('missing')));
-      if (access.cloud) {
-        controls.append(action(line.picked ? t('撤销配货','Unpick') : t('只标已配','Mark picked'),()=>save('pick')));
-      } else if (line.picked) controls.append(action(t('撤销配货','Reset'),()=>save('reset')));
-    }
+    controls.append(action(t('确认','Save'),()=>save('deliver'),'primary'),action(t('缺货','Out of stock'),()=>{
+      if (window.confirm(t('标记缺货并清除实供？','Mark out of stock and clear the delivered quantity?'))) save('missing');
+    }));
     controls.append(action(t('返回','Back'),()=>box.close()));
     box.append(error,controls);
     box.showModal();
@@ -213,7 +211,7 @@ const Delivery = (() => {
         });
       }
       try {
-        const base='/node_modules/pdfjs-dist/legacy/build/';
+        const base='/pdfjs/';
         const pdf=await import(base+'pdf.mjs');
         pdf.GlobalWorkerOptions.workerSrc=base+'pdf.worker.mjs';
         const data=new Uint8Array(await blob.arrayBuffer());
@@ -248,6 +246,32 @@ const Delivery = (() => {
         }
         status.textContent=t('共 '+doc.numPages+' 页 · 点按放大',
           doc.numPages+(doc.numPages===1?' page':' pages')+' · Tap to zoom');
+        const access=await ShopAccess.ready;
+        if (kind==='draft' && items.length===1 && access?.cloud && access.canFinalize) {
+          checked(t('定稿','Finalize'),async()=>{
+            const {day,id}=items[0];
+            if (!window.confirm(orders[0].restaurant+' · '+day+'\n'+t(
+              '确认数量、价格和语言？定稿会分配正式单号并锁定订单。',
+              'Checked quantities, prices and language? This issues a number and locks the order.'))) return;
+            status.textContent=t('正在定稿…','Finalizing…');
+            let result;
+            try {
+              result=await fetch('/api/finalize',{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({id,day,lang,version,finalChecked:true})});
+            } catch {
+              status.textContent=t('连接中断，请重新打开核对是否已定稿。','Connection lost. Reopen to check whether the note was issued.');
+              return;
+            }
+            if (!result.ok) {
+              const error=await result.json().catch(()=>({}));
+              status.textContent=t(error.message || '定稿未完成，请重新打开核对。',
+                error.messageEn || 'Could not finalize. Check all quantities and prices, then reopen the note.');
+              return;
+            }
+            document.dispatchEvent(new CustomEvent('note-finalized',{detail:{id}}));
+            if (box.open) { box.close(); await note(orders,lang); }
+          },'stamp');
+        }
         checked(t('打印','Print'),()=>{
           const sheet=pages;
           sheet.id='print-note';
@@ -263,5 +287,5 @@ const Delivery = (() => {
       status.textContent=error.message;
     }
   }
-  return {read,edit,note,importOrder};
+  return {read,mark,edit,note,importOrder};
 })();

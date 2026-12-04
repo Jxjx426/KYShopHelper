@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {parse} = require('./text-order.js');
+const {parse} = require('../text-order.js');
 
 function item(name, aliases, units, english_name = null, active = true) {
   return {id: name, name, aliases, english_name, active, units: units.map(orderUnit => ({orderUnit}))};

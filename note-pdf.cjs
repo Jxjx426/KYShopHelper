@@ -6,20 +6,21 @@ const {total, finalTotals} = require('./fulfillment.js');
 
 // The embedded Noto font and A4 delivery table follow ShopHelper d62d3ed,
 // src/lib/pdf.server.ts. The paper book can also preview partially picked orders.
-const font = path.join(__dirname, 'assets', 'pdf-fonts', 'NotoSansCJKsc-Regular.otf');
+const font = path.join(process.env.LAMBDA_TASK_ROOT || __dirname, 'assets', 'pdf-fonts', 'NotoSansCJKsc-Regular.otf');
 const units = {包:'pack',箱:'box',粒:'pc',条:'piece',支:'stick'};
 const ink = '#302921', muted = '#665c50', stamp = '#92391e', rule = '#d7caba';
 const left = 39, right = 556, bottom = 781;
 const widths = [158,78,86,94,101];
 
-async function renderNote({orders,shopName,lang,cloud}) {
+async function renderNote({orders,shopName,lang,cloud,number,revision}) {
   const first = orders[0];
   if (!first || orders.some(order => order.restaurant !== first.restaurant || order.date !== first.date)) {
     throw new Error('Choose orders for one restaurant and date.');
   }
   const lines = orders.flatMap(order => order.lines);
   const subtotal = lines.length ? total(lines) : null;
-  const draft = cloud || subtotal === null;
+  if (number && (!cloud || subtotal===null || !revision)) throw Error('Incomplete official note');
+  const draft = (cloud && !number) || subtotal === null;
   const totals = cloud && subtotal!==null ? finalTotals(subtotal) : null;
   const adjusted = totals && totals.rounding!=='0.00';
   const english = lang === 'en';
@@ -68,6 +69,9 @@ async function renderNote({orders,shopName,lang,cloud}) {
     if (draft) {
       doc.rect(right-84,y+4,84,31).strokeColor(stamp).lineWidth(1).stroke();
       text(t('草稿','DRAFT'),right-84,y+8,84,13,'center',stamp);
+    } else if (number) {
+      text(number,right-240,y+4,240,14,'right',stamp);
+      text(t('第 '+revision+' 版','Revision '+revision),right-240,y+24,240,9,'right',muted);
     }
     y = text(first.restaurant,left,y+48,right-left,15)+15;
     divider(y,ink);

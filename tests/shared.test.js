@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {openBook} = require('./shared.cjs');
-const {deliver,total,finalTotals} = require('./fulfillment');
+const {openBook} = require('../shared.cjs');
+const {deliver,total,finalTotals} = require('../fulfillment');
 test('live delivery previews match original tenth-ringgit rounding after the line subtotal',()=>{
   assert.deepEqual(finalTotals('1.04'),{total:'1.00',rounding:'-0.04'});
   assert.deepEqual(finalTotals('1.05'),{total:'1.10',rounding:'0.05'});
@@ -25,7 +25,7 @@ test('team access requires the configured account and distinguishes owner from s
     else process.env.KYSHOP_TEAM=old;
     fs.rmSync(dir,{recursive:true,force:true});
   });
-  const {teamConfig}=require('./team.cjs');
+  const {teamConfig}=require('../team.cjs');
   process.env.KYSHOP_TEAM='';
   assert.equal(teamConfig(dir),null);
   process.env.KYSHOP_TEAM='https://localhost:4173';
@@ -65,7 +65,7 @@ test('two clients share independent edits, reject stale changes and retain a rep
 });
 
 test('backup restores prices and quantities to a separate directory without copying account files',async t=>{
-  const {copyBook}=require('./backup.cjs');
+  const {copyBook}=require('../backup.cjs');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'restore-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const archive=path.join(dir,'archive'), restored=path.join(dir,'restored');
@@ -75,7 +75,19 @@ test('backup restores prices and quantities to a separate directory without copy
   const date='2026-12-04';
   book.write({action:'import',order:{id:'a',restaurant:'Demo',date,createdAt:new Date().toISOString(),
     lines:[{id:'l',name:'Test',quantity:1,unit:'kg',zone:'A',picked:false}]}});
-  book.write({orderId:'a',lineId:'l',version:0,action:'deliver',quantity:'500',unit:'g',price:'3.25'});
+  const edit={orderId:'a',lineId:'l',version:0,action:'deliver',quantity:'500',unit:'g',price:'3.25'};
+  assert.throws(()=>book.write(edit),/pick_required/);
+  book.write({...edit,action:'pick',picked:true});
+  assert.equal(book.list(date)[0].lines[0].actual,null);
+  edit.version++;
+  let token;
+  assert.throws(()=>book.write(edit),error=>{
+    token=error.token;
+    return error.code==='discrepancy_required' && /50%/.test(error.messageEn) && Boolean(token);
+  });
+  assert.equal(book.list(date)[0].lines[0].actual,null);
+  assert.throws(()=>book.write({...edit,quantity:'800',acknowledge:true,token}),{code:'discrepancy_required'});
+  book.write({...edit,acknowledge:true,token});
   book.close();
   await copyBook(dir,archive);
   await copyBook(archive,restored);

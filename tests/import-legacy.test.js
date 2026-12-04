@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
-const { importLegacy } = require('./import-legacy.cjs');
-const { createCatalogStore, resolvePrice } = require('./catalog.js');
+const { importLegacy } = require('../import-legacy.cjs');
+const { createCatalogStore, resolvePrice } = require('../catalog.js');
 
 function signed(payload) {
   const canonical = JSON.stringify(payload, (_, value) => {

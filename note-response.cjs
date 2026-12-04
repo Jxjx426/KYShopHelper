@@ -62,11 +62,19 @@ async function combine(sources) {
   return Buffer.from(await output.save());
 }
 
-async function sendNote(response,sources,url) {
-  const first=sources[0].orders[0];
-  const last=sources.at(-1).orders[0];
-  const kinds=new Set(sources.map(kindOf));
-  const kind=kinds.size===1 ? kindOf(sources[0]) : 'mixed';
+async function hydrateDrafts(tx,sources,lang) {
+  const drafts=sources.filter(source=>!source.official);
+  if (!drafts.length) return sources;
+  const shopName=(await tx.query('SELECT name FROM shop WHERE id=1')).rows[0]?.name || '';
+  for (const draft of drafts) draft.shopName=shopName;
+  if (lang==='en') {
+    const names=new Map((await tx.query('SELECT id,english_name FROM products')).rows.map(p=>[p.id,p.english_name]));
+    for (const draft of drafts) for (const line of draft.orders[0].lines) line.english_name=names.get(line.productId);
+  }
+  return sources;
+}
+
+function noteVersion(sources) {
   // PDF creation timestamps vary. Compare the ordered source snapshots instead.
   const hash=createHash('sha256');
   for (const source of sources) {
@@ -74,7 +82,15 @@ async function sendNote(response,sources,url) {
       .update(source.official?.bytes || JSON.stringify(source)).digest('hex');
     hash.update(digest);
   }
-  const version=hash.digest('hex');
+  return hash.digest('hex');
+}
+
+async function sendNote(response,sources,url) {
+  const first=sources[0].orders[0];
+  const last=sources.at(-1).orders[0];
+  const kinds=new Set(sources.map(kindOf));
+  const kind=kinds.size===1 ? kindOf(sources[0]) : 'mixed';
+  const version=noteVersion(sources);
   if (new URL(url,'http://localhost').searchParams.get('check')==='1') {
     response.writeHead(204,{'X-Note-Version':version,'Cache-Control':'private, no-store'});
     return response.end();
@@ -96,4 +112,4 @@ async function sendNote(response,sources,url) {
   });
   response.end(bytes);
 }
-module.exports={parameters,selectSources,sendNote};
+module.exports={parameters,selectSources,sendNote,hydrateDrafts,noteVersion};

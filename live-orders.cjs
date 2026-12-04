@@ -5,6 +5,7 @@
 const {randomUUID, createHash} = require('node:crypto');
 const Decimal = require('decimal.js');
 const {deliver} = require('./fulfillment.js');
+const {discrepancyKey,confirmSupply} = require('./supply-warning.cjs');
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const weight = unit => unit === 'kg' || unit === 'g';
@@ -129,27 +130,9 @@ async function importOrder(tx, actor, order, change) {
   return {saved:true,id:orderId};
 }
 
-async function checkWeight(tx, item, actual, change) {
-  if (!weight(item.ordered_unit) || !weight(actual.unit)) return null;
-  const kg = (value,unit) => new Decimal(value).div(unit === 'g' ? 1000 : 1);
-  const ordered = kg(item.ordered_quantity,item.ordered_unit);
-  const supplied = kg(actual.quantity,actual.unit);
-  const settings = (await tx.query('SELECT small_weight_percent,large_weight_percent FROM shop WHERE id=1')).rows[0];
-  const limit = new Decimal(ordered.lt('0.5') ? settings.small_weight_percent : settings.large_weight_percent);
-  const difference = supplied.minus(ordered).abs().div(ordered).mul(100);
-  if (difference.lte(limit)) return null;
-  const key = JSON.stringify([ordered.toString(),supplied.toString(),limit.toString()]);
-  const token = hash(JSON.stringify([item.id,item.version,key]));
-  const percent = difference.toDecimalPlaces(2,Decimal.ROUND_UP);
-  check(change.acknowledge === true && change.token === token,
-    '实供重量' + (supplied.lt(ordered) ? '少于' : '超出') + '订购量 ' + percent + '%，超过 ' + limit + '%。确认实供重量？',
-    422,'discrepancy_required',token);
-  return key;
-}
-
 async function pick(tx, user, change) {
   const item = (await tx.query(`
-    SELECT i.*,o.restaurant_id,t.version AS task_version FROM order_items i
+    SELECT i.*,o.restaurant_id,t.version AS task_version,t.state AS task_state FROM order_items i
     JOIN orders o ON o.id=i.order_id JOIN picking_tasks t ON t.order_item_id=i.id
     WHERE i.id=$1 AND o.id=$2 AND o.deleted_at IS NULL AND o.finalized_document_id IS NULL`,
     [change.lineId,change.orderId])).rows[0];
@@ -158,6 +141,7 @@ async function pick(tx, user, change) {
   let state;
   if (change.action === 'deliver') {
     check(!item.unavailable,'请先取消缺货。');
+    check(item.task_state==='picked','请先勾选已拿货。',409,'pick_required');
     let actual;
     try {
       actual = deliver({billingUnit:item.billing_unit},change).actual;
@@ -173,7 +157,8 @@ async function pick(tx, user, change) {
       check(rule.price === actual.price,'请使用订单原价或当前目录价格。',409,'price_changed');
       await record(tx,user.id,'refreshPrice',item.id,{from:item.price_snapshot,to:actual.price});
     }
-    const warning = await checkWeight(tx,item,actual,change);
+    const settings = (await tx.query('SELECT small_weight_percent,large_weight_percent FROM shop WHERE id=1')).rows[0];
+    const warning = confirmSupply(item,actual,settings,change);
     await tx.query(`UPDATE order_items SET actual_quantity=$1,actual_unit=$2,actual_confirmed=true,
       amount=$3,discrepancy_ack=$4,price_snapshot=$5,version=version+1,updated_at=now() WHERE id=$6`,
       [actual.quantity,actual.unit,actual.amount,warning,actual.price,item.id]);
@@ -181,6 +166,7 @@ async function pick(tx, user, change) {
     state = 'picked';
   } else if (change.action === 'pick') {
     check(!item.unavailable && typeof change.picked === 'boolean','请先取消缺货并核对配货状态。');
+    check(change.picked || !item.actual_confirmed,'请先确认清除实供。',409,'reset_required');
     state = change.picked ? 'picked' : 'pending';
   } else {
     check(['missing','reset'].includes(change.action),'无效的配货操作。');
@@ -224,4 +210,4 @@ async function writeOrder(tx,user,change) {
   return response;
 }
 
-module.exports = {writeOrder};
+module.exports = {writeOrder,discrepancyKey};

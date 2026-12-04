@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readOrders, addOrder, confirmTextOrder, setPicked, today } = require("./ledger.js");
-const { link } = require("./order-catalog.js");
+const { readOrders, addOrder, confirmTextOrder, setPicked, today } = require("../ledger.js");
+const { link } = require("../order-catalog.js");
 
 class MemoryStorage {
   values = new Map();
