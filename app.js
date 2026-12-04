@@ -7,6 +7,8 @@
   const navigation = document.querySelectorAll('[data-nav]');
   const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
   let renderNumber = 0;
+  const shared = location.protocol !== 'file:';
+  let lastOrders = '';
   let productsById = new Map();
   let scanTransfer;
   const imageUrls = [];
@@ -127,6 +129,15 @@
   }
 
   function pickBox(order, line, label) {
+    if (shared) {
+      const row = element('div','pick-row');
+      const status = () => line.unavailable ? I18n.t('缺货','Out of stock') :
+        line.actual ? amount(line.actual.quantity,line.actual.unit) + ' · RM ' + line.actual.amount : I18n.t('配货','Pick');
+      row.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)),
+        button(status,line.picked ? 'quiet' : 'stamp',()=>Delivery.edit(order,line,render)));
+      row.classList.add('delivery-row');
+      return row;
+    }
     const row = element('label', 'pick-row' + (line.picked ? ' is-picked' : ''));
     const check = element('input');
     check.type = 'checkbox';
@@ -166,6 +177,9 @@
   function pickingPage(orders, date, singleOrder) {
     if (singleOrder) view.append(button(msg('‹ 订单', '‹ Orders'), 'quiet back', () => go('orders', date)));
     heading(singleOrder ? singleOrder.restaurant : msg('全店配货', 'Picking list'));
+    if (shared && singleOrder) view.append(button(msg('送货单','Delivery note'),'stamp',async()=>{
+      try { await Delivery.note(orders); } catch (error) { notice.textContent=error.message; }
+    }));
     if (!orders.length) {
       emptyState(msg('当天没有配货项目', 'Nothing to pick for this date'), button(msg('接新单', 'New order'), 'stamp',
         () => go(location.protocol === 'file:' ? 'new' : 'text', date)));
@@ -295,7 +309,9 @@
       return;
     }
     try {
-      const orders = Ledger.readOrders(window.localStorage).filter(order => order.date === date);
+      const orders = shared ? await Delivery.read(date) : Ledger.readOrders(window.localStorage).filter(order => order.date === date);
+      if (currentRender !== renderNumber) return;
+      lastOrders = JSON.stringify(orders);
       if (section === 'order') {
         const order = orders.find(candidate => candidate.id === id);
         if (order) pickingPage(orders.filter(ticket => ticket.restaurant === order.restaurant), date, order);
@@ -339,6 +355,21 @@
     if (!['new', 'text', 'scan', 'settings'].includes(locationState().section)) render();
   });
   if (!location.hash) history.replaceState(null, '', '#orders/' + Ledger.today());
+  if (shared) {
+    let checking=false;
+    setInterval(async()=>{
+      const {section,date}=locationState();
+      if (checking || document.hidden || document.querySelector('dialog[open]') || !['orders','order','picking'].includes(section)) return;
+      checking=true;
+      const version=renderNumber;
+      try {
+        const orders=await Delivery.read(date);
+        if (version===renderNumber && !document.querySelector('dialog[open]') && JSON.stringify(orders)!==lastOrders) render();
+      } catch {
+        if (version===renderNumber) notice.textContent=I18n.t('同步暂停，请检查连接。','Sync paused. Check connection.');
+      } finally { checking=false; }
+    },2000);
+  }
   view.tabIndex = -1;
   render();
 })();
