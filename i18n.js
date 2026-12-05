@@ -11,7 +11,7 @@
     '斤': 'jin', '两': 'liang'
   };
   const requested = new URL(location.href).searchParams.get('lang');
-  let language = choices.has(requested) ? requested : 'zh';
+  let language = choices.has(requested) ? requested : (document.documentElement.lang === 'en' ? 'en' : 'zh');
   try {
     if (choices.has(requested)) localStorage.setItem(storageKey, requested);
     else {

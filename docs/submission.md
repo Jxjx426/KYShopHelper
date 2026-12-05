@@ -6,11 +6,13 @@ The listed deadline is **8 December 2026, noon in Malaysia**. Verify the portal 
 
 | Submission item | What to provide |
 | --- | --- |
-| Working product | [English live site](https://kyshophelper.netlify.app/?lang=en). Check access from a signed-out phone and arrange a supervised demonstration or isolated test account. Protect the live ledger. |
+| Working product | [English public demo](https://kyshophelper-demo.netlify.app/?lang=en) · [中文演示](https://kyshophelper-demo.netlify.app/?lang=zh). Check it on a signed-out phone. Judges can reset sample orders in their browser. No account is needed. Keep staff credentials private. |
 | Repository | [KYShopHelper](https://github.com/Jxjx426/KYShopHelper). Confirm that judges can see the submitted version and its actual 1–7 December commits. |
 | Beneficiary | “I built ShopHelper for my parents and the staff who pick, weigh and deliver restaurant orders at our family’s fresh produce shop in Malaysia.” |
 | Evidence of use | With permission, include a photo, screenshot or short quote from the person who used this edition. Identify the task and date. Redact names, customer details, prices and phone numbers as needed. |
 | Two-minute video | Record the working app. Add the video link to the submission and both READMEs when available. Check that judges can play it without requesting access. |
+
+The demo covers picking, quantity warnings and PDF previews. For a numbered example, open the [English](samples/delivery.pdf) or [Chinese](samples/delivery-zh.pdf) sample. Record cross-device sync, AI or official numbering separately using an isolated test ledger if you show those features.
 
 ## Suggested recording
 
@@ -18,14 +20,14 @@ The listed deadline is **8 December 2026, noon in Malaysia**. Verify the portal 
 | --- | --- |
 | 0–15 s | Explain why a WhatsApp list in customer order made a new helper walk back across the shop. |
 | 15–40 s | Paste a mixed-language order. Review a match and type to find an unfamiliar item. |
-| 40–70 s | Show two screens. Tick the bag at the shelf and show the other screen waiting for its weight. |
+| 40–70 s | Tick Cucumber for Kopi Corner at the shelf. Show that its weight is still pending. |
 | 70–95 s | Enter 1.6 kg against 2 kg. Show the warning and verify the RM 8.00 line at RM 5.00/kg. |
 | 95–110 s | Open the delivery PDF. Show how to select several days for one restaurant. |
 | 110–120 s | Close with genuine, consented evidence of a family member or staff member using the app. |
 
 ## 中文提交提醒
 
-官网列出的截止时间是**马来西亚时间 2026 年 12 月 8 日中午 12 点**。交件前确认评委能访问正式网址、GitHub 上 12 月 1–7 日的实际提交记录和两分钟演示视频。保留旧版来源说明，并向主办方确认允许复用的范围。
+官网列出的截止时间是**马来西亚时间 2026 年 12 月 8 日中午 12 点**。提交[免登录演示网址](https://kyshophelper-demo.netlify.app/?lang=en)，无需提供店员账号。评委可以在浏览器里重置样本。若要展示多人同步、AI 识别或正式编号，请另用隔离测试账本录制。交件前确认评委能访问演示站、GitHub 上 12 月 1–7 日的实际提交记录和两分钟演示视频。保留旧版来源说明，并向主办方确认允许复用的范围。
 
 受益人一句话示例
 

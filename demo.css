@@ -1,0 +1,13 @@
+.demo-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--stamp);
+  font-size: .94rem;
+}
+.demo-bar summary { cursor: pointer; padding: 12px 0; font-weight: 650; }
+.demo-bar p { max-width: 58ch; margin-bottom: 12px; color: var(--ink); }
+.demo-bar p:last-child { color: var(--muted); }
+.demo-bar button { min-height: 44px; }

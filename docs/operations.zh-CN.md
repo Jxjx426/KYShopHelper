@@ -2,6 +2,14 @@
 
 [中文首页](../README.zh-CN.md) · [English](../README.md)
 
+[公开演示版](https://kyshophelper-demo.netlify.app/?lang=zh)使用浏览器内的样本订单，可以重置。请勿分享正式店员账号。
+
+## 更新评委演示站
+
+安装依赖后运行 `node scripts/build-demo.cjs <空目录>`，只把该目录发布到独立静态站 **kyshophelper-demo**。演示站无需密钥，请保持它与正式站的域名、函数和环境变量分开。第一次预览 PDF 时会加载字体。
+
+安装 Chrome 和 Playwright 后，运行 `node scripts/verify-demo.cjs https://kyshophelper-demo.netlify.app/`，用全新浏览器会话检查免登录访问、配货、差异提醒、送货单及重置。运行 `node scripts/capture-delivery.cjs` 可用模拟订单重新生成首页截图和样单。
+
 以下命令在仓库根目录执行。演示和测试请使用独立目录，避免修改正式店铺。
 
 ## 本机试用
@@ -84,9 +92,11 @@ GEMINI_FREE_TIER_CONFIRMED=false
 
 文字解析、识别请求、审核规则和图片缩放适配自 [ShopHelper 原型 d62d3ed](https://github.com/Jxjx426/shopHelper/tree/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c)。相关实现见原型的 [订单解析](https://github.com/Jxjx426/shopHelper/blob/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c/src/lib/extraction.ts)、[识别请求](https://github.com/Jxjx426/shopHelper/blob/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c/src/lib/gemini.server.ts) 和 [导入服务](https://github.com/Jxjx426/shopHelper/blob/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c/src/lib/imports.server.ts)。PDF 字体及许可见 [字体说明](../assets/pdf-fonts/README.md)。
 
+赛前原型也提供了店铺流程、数据库结构、计价与单据规范。比赛开发周内，我制作了纸本风格的双语界面，接通原有账本，增加实供差异检查，并用四个独立浏览器会话验证协作流程。具体改动见[提交记录](https://github.com/Jxjx426/KYShopHelper/commits/main/)。开发与测试使用 OpenAI Codex 协助，订单识别可选用 Google Gemini。
+
 ## 验证
 
-安装 Chrome 并确保 Node 能加载 Playwright 后，运行 `node scripts/verify-dates.cjs` 检查日期选择和跨月合订。加上 `--screenshots` 可用模拟订单重新生成首页三张截图。
+安装 Chrome 并确保 Node 能加载 Playwright 后，运行 `node scripts/verify-dates.cjs` 检查日期选择和跨月合订。加上 `--screenshots` 可用模拟订单重新生成首页三张手机截图。运行 `node scripts/capture-delivery.cjs` 可在本机用虚构订单重新生成中英文送货单预览截图与 PDF 样本，并逐字节核对下载文件。
 
 运行 `npm test` 执行 `tests/` 下的自动测试，覆盖订单审核、配货、定价、PDF、权限和备份恢复。真实手写订单的识别效果需用脱敏样本另行验证。
 

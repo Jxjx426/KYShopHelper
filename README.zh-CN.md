@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/mark.svg" width="94" height="94" alt="鲜配助手纸本单簿"></p>
 <h1 align="center">鲜配助手 · ShopHelper</h1>
 <p align="center"><strong>给爸妈在马来西亚经营的鲜货店做的一本中英双语送货单簿。</strong></p>
-<p align="center"><a href="https://kyshophelper.netlify.app/?lang=zh">打开店铺</a> · <a href="#本机体验">本机体验</a> · <a href="#系统架构">系统架构</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="https://kyshophelper-demo.netlify.app/?lang=zh"><strong>在线体验</strong></a> · <a href="docs/samples/delivery-zh.pdf">送货单样本</a> · <a href="#系统架构">系统架构</a> · <a href="README.md">English</a></p>
 
 ## 为什么做这个项目
 
@@ -18,28 +18,23 @@
 </tr>
 </table>
 
-*截图使用演示资料。正式店铺需要店员账号，操作会写入真实账本。*
+## 试着配一张单
 
-## 本机体验
+[打开演示版](https://kyshophelper-demo.netlify.app/?lang=zh)就有样本订单，无需登录。改动只保存在当前浏览器，随时可以重置。
 
-使用一份刚下载的项目代码，安装 **Node.js 24** 后运行以下命令。本机演示无需店员账号、数据库密码或 AI 密钥。
+1. 打开今天的「全店配货」，拿到 Kopi Corner 的黄瓜（Cucumber）后打勾。
+2. 餐馆订了 **2 kg**，试着填入实供 **1.6 kg**。系统会提醒少了 20%。确认后，按每公斤 RM 5.00 计算，这一项收 **RM 8.00**。
+3. 打开「送货单」，选择 Kopi Corner，预览中文或英文 PDF。再勾选昨天，就能把两天的单据合成一份。
 
-```sh
-npm ci
-npm start
-```
+照片与 AI 识别、跨设备同步、正式编号只在店铺版提供。
 
-打开[中文单簿](http://127.0.0.1:4173/?lang=zh)或[英文单簿](http://127.0.0.1:4173/?lang=en)。可以同时打开两个标签页，观察配货进度同步。
+## 餐馆收到的送货单
 
-### 跟着一张订单走一遍
+这是店铺版开出的一张样本单。黄瓜按实供重量收费，青柠缺货不计价，餐馆可以逐项核对。
 
-1. **准备资料。** 在「设置」新增货区「蔬菜」、餐馆「示例茶室」和商品「黄瓜」。把黄瓜放进蔬菜区，加上马来文别名 `timun`，价格设为 **RM 5.00/kg**。
-2. **接单。** 选送货日期，点「接新单」，选示例茶室，贴上 `timun 2 kg`。对照原文核对后确认入单。如果有商品没有匹配到，可以在该行输入部分品名查找。
-3. **交给称重的人。** 在「全店配货」勾选黄瓜。另一个页面会显示已经拿货，还需要填实供。
-4. **核对差异。** 输入 **1.6 kg**，系统会提醒实供比订购少了 **20%**。如果输错可以取消。确认后，这一项应收 **RM 8.00**。
-5. **看送货单。** 点餐馆旁的「PDF」查看当天单据。「送货单」页可以选语言、勾一天或多天，再下载、打印，或在支持文件分享的设备上转发。
+[![Kopi Corner 送货单，列出订购、实供、单价和金额，舍入后合计 RM 33.50](docs/images/delivery-zh.png)](docs/samples/delivery-zh.pdf)
 
-正式账本中，有权限的店员可以为单日订单定稿。系统会分配正式单号并锁定订单。多日合订会保留每份正式单的原语言和金额。
+[中文 PDF](docs/samples/delivery-zh.pdf) · [English PDF](docs/samples/delivery.pdf)
 
 ## 系统架构
 
@@ -52,18 +47,8 @@ npm start
 | 按实供计价 | 优先采用餐馆专价，自动换算克和公斤。数量相差达到 **±20%** 时要求确认，也保留店内更严格的提醒。金额由程序计算。 | [差异检查](supply-warning.cjs) · [计价](fulfillment.js) |
 | 保存原件 | 正式账本逐项算到分，总额舍入到 RM 0.10。定稿前再次核对预览版本，存档时通过文件摘要校验 PDF。 | [正式定稿](finalize.cjs) · [原件存档](stored-pdf.cjs) |
 
-本机试单使用 SQLite 保存订单，用 JSON 保存目录。正式版接入已有的兼容 ShopHelper 数据库。原始照片和未发送的草稿留在录单设备。识别失败或额度用完时，仍可手动完成核对。
+---
 
-### 验证与部署
+本版参加 [ILMUcode · Jom Bina](https://hackathon.ilmu.ai/competitions/2)，沿用我的[赛前 ShopHelper 原型](https://github.com/Jxjx426/shopHelper/tree/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c)中的店铺流程、识别与核对逻辑、数据库结构、计价和单据规范。
 
-- 运行 `npm test` 核对解析、审核、计价、权限、PDF 与恢复逻辑。
-- [四浏览器验证](scripts/verify-four-clients.cjs)覆盖多人勾选、过期修改拦截、恰好 20% 的差异提示及定稿 PDF 一致性。`--netlify` 模式在两个本机函数实例之间交替发送请求。[识别验证](scripts/verify-cloud-scans.cjs)检查共享额度和重试。两项验证均使用隔离测试资料，所需依赖见脚本开头。
-- [店铺操作与维护](docs/operations.zh-CN.md)介绍 Gemini、Supabase、部署密钥和本机备份。
-
-## 开发经历与来源
-
-[比赛交件要求与两分钟演示安排](docs/submission.md)
-
-这个版本用于 [ILMUcode · Jom Bina](https://hackathon.ilmu.ai/competitions/2)。项目沿用我在赛前开发的 [ShopHelper 原型](https://github.com/Jxjx426/shopHelper/tree/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c)，包括店铺流程、识别提示词、解析与核对规则、数据库结构、计价和单据规范。
-
-比赛开发周内，我制作了纸本风格的双语界面，接通原有账本，增加实供差异检查，并用四个独立浏览器会话验证协作流程。具体改动见[提交记录](https://github.com/Jxjx426/KYShopHelper/commits/main/)。开发与测试使用 OpenAI Codex 协助。订单识别可选用 Google Gemini。PDF 嵌入的 [Noto Sans CJK 字体采用 SIL 开放字体许可](assets/pdf-fonts/README.md)。
+[安装、验证与来源](docs/operations.zh-CN.md) · [比赛提交指南](docs/submission.md)

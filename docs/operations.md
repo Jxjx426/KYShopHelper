@@ -2,7 +2,13 @@
 
 [Project overview](../README.md) · [中文操作指南](operations.zh-CN.md)
 
-Run commands at the repository root with Node.js 24. For a self-contained demonstration, follow the [local walkthrough](../README.md#try-it-locally) in a fresh checkout.
+Run commands at the repository root with Node.js 24. The [public demo](https://kyshophelper-demo.netlify.app/?lang=en) runs in the browser with sample orders. Use Reset to restore the samples. Keep staff credentials private.
+
+## Publish the judge demo
+
+Run `node scripts/build-demo.cjs <empty-directory>` after installing dependencies. Publish only that directory to the separate **kyshophelper-demo** static site. Keep the shop's functions, environment and domain separate. The demo needs no secrets. The first PDF preview loads the bundled font on demand.
+
+With Chrome and Playwright installed, run `node scripts/verify-demo.cjs https://kyshophelper-demo.netlify.app/` to check anonymous access, picking, warnings, PDFs and reset in a fresh browser. Use `node scripts/capture-delivery.cjs` to regenerate the README samples from fictional orders.
 
 ## Choose the right book
 
@@ -14,7 +20,7 @@ Run commands at the repository root with Node.js 24. For a self-contained demons
 
 Keep test orders in the trial book. A fresh trial has an empty catalog. Add a zone, restaurant and product in Settings before entering an order. Two browser tabs can share a trial book on one machine. A phone opening its own loopback address cannot reach that machine.
 
-With Chrome installed and Playwright resolvable by Node, run `node scripts/verify-dates.cjs` to exercise the calendar and multi-day preview against synthetic orders. Add `--screenshots` to regenerate the three README screenshots.
+With Chrome installed and Playwright resolvable by Node, run `node scripts/verify-dates.cjs` to exercise the calendar and multi-day preview against synthetic orders. Add `--screenshots` to regenerate the three mobile screenshots.
 
 ## Optional order recognition
 
@@ -56,3 +62,18 @@ node backup.cjs restore .private/backup-example .private/restored-example
 ```
 
 Set `KYSHOP_DATA_DIR` to the restored directory, restart and inspect it in a fresh browser profile. This backup covers the local catalog and saved trial orders. Browser drafts, photos, credentials and certificates need separate handling. Use the existing shop backup procedure for the live database and document archive.
+
+## Verification
+
+Run `npm test` for parsing, review, pricing, permissions, PDFs and recovery. With Chrome and Playwright, run `node scripts/capture-delivery.cjs` to regenerate the two sample PDFs and viewer screenshots. It renders a fictional numbered order locally and checks both downloads byte for byte.
+
+For integration tests, follow the dependency notes in each script and use isolated fixtures. Build with `node scripts/build-site.cjs` first.
+
+- [Four browsers](../scripts/verify-four-clients.cjs) checks simultaneous picking, stale edits, the 20% warning and identical finalized PDFs. Add `--netlify` to alternate between two local function instances.
+- [Cloud scans](../scripts/verify-cloud-scans.cjs) checks shared quotas and retries.
+
+## Project history and credits
+
+The [pre-event ShopHelper prototype](https://github.com/Jxjx426/shopHelper/tree/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c) supplied the shop workflow, extraction prompt, parsing and review rules, database layout, pricing and document conventions. During build week I developed the bilingual paper-style interface, connected it to the existing ledger, added quantity checks and tested four browser sessions. See the [commit history](https://github.com/Jxjx426/KYShopHelper/commits/main/).
+
+OpenAI Codex assisted development and testing. Google Gemini provides optional extraction. PDFs embed [Noto Sans CJK under the SIL Open Font License](../assets/pdf-fonts/README.md).
