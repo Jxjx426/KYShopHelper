@@ -138,11 +138,11 @@
         if (!old.edited) continue;
         const line = base.find(row => row.sourceLine === old.lineNumber && row.sourceText === old.source);
         if (!line) continue;
-        const signature = JSON.stringify([old.source, old.included, old.productId, old.quantity, old.unit]);
+        const signature = JSON.stringify([old.source, old.included, old.productId, old.quantity, old.unit,old.typed]);
         snapshots[old.lineNumber] = signature;
         if (lastEdits[old.lineNumber] === signature) continue;
         const first = state.rows.findIndex(row => row.sourceLine === old.lineNumber);
-        const amended = {...line, productId: old.productId, unit: old.unit, quantity: old.quantity, included: old.included, edited: true};
+        const amended = {...line, productId: old.productId, typed:old.typed, unit: old.unit, quantity: old.quantity, included: old.included, edited: true};
         state.rows = state.rows.filter(row => row.sourceLine !== old.lineNumber);
         state.rows.splice(first < 0 ? state.rows.length : first, 0, amended);
       }
@@ -359,14 +359,13 @@
         evidence.oninput = () => { row.sourceText = evidence.value; raw.textContent = evidence.value; changed(); };
         details.append(field(evidence, '图上原文', 'Text on image'));
       }
-      const item = ui('select');
-      item.append(ui('option', '', '选商品', 'Choose item'));
-      item.options[0].value = '';
-      for (const record of products) {
-        const option = ui('option', '', () => I18n.product(record));
-        option.value = record.id; item.append(option);
-      }
-      item.value = row.productId;
+      const item = ui('input');
+      const display = product => {
+        const name = I18n.product(product);
+        return OrderCatalog.lookup(products,name)?.id===product.id ? name : product.name;
+      };
+      I18n.bind(item,'value',()=>row.typed || (productById.has(row.productId) ? display(productById.get(row.productId)) : ''));
+      ProductSearch.attach(item,products,display);
       const qty = ui('input');
       qty.inputMode = 'decimal'; qty.value = row.quantity;
       qty.oninput = () => { row.quantity = qty.value.trim(); changed(); };
@@ -382,11 +381,19 @@
         unit.value = row.unit;
       }
       units();
-      item.onchange = () => {
-        row.productId = item.value;
-        const rules = productById.get(row.productId)?.units || [];
-        if (!rules.some(rule => rule.orderUnit === row.unit)) row.unit = rules.length === 1 ? rules[0].orderUnit : '';
+      item.oninput = () => {
+        row.typed = item.value;
+        const product = OrderCatalog.lookup(products,item.value);
+        row.productId = product?.id || '';
+        const rules = product?.units || [];
+        if (product && !rules.some(rule => rule.orderUnit === row.unit)) row.unit = rules.length === 1 ? rules[0].orderUnit : '';
         units(); changed();
+      };
+      item.onchange = () => {
+        if (!productById.has(row.productId)) return;
+        row.typed = '';
+        I18n.refresh(item);
+        persist();
       };
       unit.onchange = () => { row.unit = unit.value; changed(); };
       fields.append(field(item, '商品', 'Item'), field(qty, '数量', 'Quantity'), field(unit, '单位', 'Unit'));
@@ -430,6 +437,7 @@
       const day = ui('input'); day.type = 'date'; day.value = state.date;
       day.onchange = () => { state.date = day.value; touch(); render(); };
       grid.append(field(restaurant, '餐馆', 'Restaurant'), field(day, '送货日期', 'Delivery date'));
+      PaperDates.attach(day);
       form.append(title, grid);
       if (state.sourceType === 'text') {
         const src = ui('details', 'scan-original');

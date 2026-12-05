@@ -75,30 +75,29 @@
     const details = element("div", "form-grid");
     const restaurant = field(details, "餐馆", "Restaurant", "restaurant", draft.restaurant);
     const orderDate = field(details, "送货日期", "Delivery date", "date", draft.date, "date");
+    PaperDates.attach(orderDate);
     function productChoice(record) {
       const display = I18n.product(record);
       return OrderCatalog.lookup(catalog.products, display)?.id === record.id ? display : record.name;
     }
-    function choices(records, describe, productNames = false) {
+    function choices(records, describe) {
       const list = element("datalist");
       list.id = "choices-" + (++nextListId);
       for (const record of records) {
         if (!record.active) continue;
         const option = element("option");
-        if (productNames) I18n.bind(option, "value", () => productChoice(record));
-        else option.value = record.name;
+        option.value = record.name;
         if (describe) option.label = describe(record);
         list.append(option);
       }
       return list;
     }
-    let products, zones;
+    let zones;
     if (catalog) {
       const restaurants = choices(catalog.restaurants, r => r.aliases.join(" / "));
-      products = choices(catalog.products, p => [...new Set([p.name, p.english_name, ...p.aliases].filter(Boolean))].join(" / "), true);
       zones = choices(catalog.zones);
       restaurant.setAttribute("list", restaurants.id);
-      details.append(restaurants, products, zones);
+      details.append(restaurants, zones);
     }
 
     const goods = element("section");
@@ -193,7 +192,7 @@
         selectedProduct = product?.id;
       }
       if (catalog) {
-        name.setAttribute("list", products.id);
+        ProductSearch.attach(name,catalog.products,productChoice);
         zone.setAttribute("list", zones.id);
         name.addEventListener("change", () => updateProduct(true));
         unit.addEventListener("input", () => updateProduct());

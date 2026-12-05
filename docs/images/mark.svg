@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">ShopHelper produce order book</title>
+  <rect width="120" height="120" rx="26" fill="#fff3d8"/>
+  <g stroke="#402d20" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 29q0-8 8-8h61l8 7v68q0 6-7 6H29q-8 0-8-8Z" fill="#e7d7b7"/>
+    <path d="M21 93q1-7 9-7h60V21H30q-9 0-9 8Z" fill="#fffaf0"/>
+    <path d="M36 22v64" stroke="#b24523"/>
+    <path d="M57 54q-16-18-9-18 16-1 16 17-1-24 15-25 5 16-15 26 11-14 18-7-8 10-20 8" fill="#567758" stroke="#37523d" stroke-width="2.6"/>
+    <path d="M51 58q3-9 17-3 7 5 1 11L50 80Z" fill="#d36835" stroke-width="2.8"/>
+    <path d="m52 62 6 2m-7 5 4 1" stroke-width="2.2"/>
+  </g>
+  <g transform="rotate(-9 88 85)">
+    <rect x="68" y="66" width="39" height="39" rx="6" fill="#a93819" stroke="#fff3d8" stroke-width="3"/>
+    <path d="m78 86 7 7 13-16" fill="none" stroke="#fffaf0" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -12,6 +12,10 @@
   let scope = '';
   let canImport = false;
   let lastOrders = '';
+  let picker = null;
+  let displayedRoute = '';
+  let changeNumber = 0;
+  let loadingOrders = 0;
   let productsById = new Map();
   let scanTransfer;
   const imageUrls = [];
@@ -88,6 +92,7 @@
     const head = element('div', 'ledger-head');
     head.append(element('span', '', left), element('span', '', right));
     view.append(head);
+    return head;
   }
 
   function amount(value, unit) {
@@ -98,24 +103,8 @@
     const add = () => go(location.protocol === 'file:' ? 'new' : 'text', date);
     const addOrder = msg('＋ 接新单', '+ New order');
     heading(msg('送货单簿', 'Order book'), orders.length && canImport ? button(addOrder, 'primary', add) : null);
-    if (shared) view.append(button(msg('历史订单','History'),'quiet',async()=>{
-      try {
-        const response=await fetch('/api/history');
-        if (!response.ok) throw Error();
-        const days=await response.json();
-        const box=element('dialog','delivery');
-        box.append(element('h2','',msg('历史订单','History')));
-        if (!days.length) box.append(element('p','',msg('还没有订单','No orders yet')));
-        for (const day of days) box.append(button(day.day+' · '+day.count,'quiet',()=>{
-          box.close();
-          go('orders',day.day);
-        }));
-        box.append(button(msg('返回','Back'),'stamp',()=>box.close()));
-        box.onclose=()=>box.remove();
-        document.body.append(box);
-        box.showModal();
-      } catch { notice.textContent=I18n.t('无法读取历史订单。','Could not load history.'); }
-    }));
+    if (shared) view.append(button(msg('历史订单','History'),'quiet history-link',()=>
+      PaperDates.open(date,day=>go('orders',day),true)));
     if (!orders.length) {
       emptyState(msg('当天还没有订单', 'No orders for this date'), canImport ? button(addOrder, 'primary', add) : null);
       return;
@@ -143,7 +132,7 @@
         pending === total ? I18n.t(pending + ' 样待配', items(pending) + ' to pick') : remaining(pending);
       main.append(element('p', 'sub', progress));
       const label = pending === 0 ? msg('看订单', 'View order') :
-        pending === total && !waiting ? msg('去配货', 'Start picking') : msg('继续配货', 'Keep picking');
+        pending === total && !waiting ? msg('去配货', 'Pick') : msg('继续配货', 'Continue');
       const action = button(label, pending ? 'stamp entry-action' : 'quiet entry-action', () => go('order', date, order.id));
       I18n.bind(action, 'aria-label', () => order.restaurant + I18n.t('，', ', ') + label());
       row.append(main);
@@ -159,35 +148,112 @@
 
   function pickingProgress(left,waiting) {
     return [left && I18n.t(left+' 样待拿',left+' to pick'),
-      waiting && I18n.t(waiting+' 样待填实供',waiting+' awaiting actuals')].filter(Boolean).join(' · ') ||
+      waiting && I18n.t(waiting+' 样待填实供',waiting+' to measure')].filter(Boolean).join(' · ') ||
       I18n.t('已处理','Done');
+  }
+
+  // Quantities, prices, checkmarks and locks can change in place. Only rebuild
+  // the list if its grouping, membership or original order message changes.
+  function pickingShape(orders) {
+    return JSON.stringify(orders.map(o=>[o.id,o.restaurant,o.sourceText,o.sourceImageId,
+      o.lines.map(l=>[l.id,l.zone,l.name,l.productId,l.quantity,l.unit])]));
+  }
+
+  function refreshProgress(panel) {
+    const left=panel.lines.filter(line=>!line.picked).length;
+    const waiting=panel.lines.filter(line=>line.picked && !line.actual && !line.unavailable).length;
+    I18n.bind(panel.progress,'textContent',()=>pickingProgress(left,waiting));
+    if (panel.done) panel.done.hidden=Boolean(left || waiting || panel.pending);
+  }
+
+  function syncPicker(orders) {
+    if (!picker || picker.shape!==pickingShape(orders)) return false;
+    orders.forEach((next,i)=>{
+      const order=picker.orders[i];
+      const lockChanged=order.finalizedDocumentId!==next.finalizedDocumentId;
+      order.finalizedDocumentId=next.finalizedDocumentId;
+      next.lines.forEach((line,j)=>{
+        const current=order.lines[j];
+        if (!lockChanged && JSON.stringify(current)===JSON.stringify(line)) return;
+        Object.assign(current,line);
+        picker.refresh.get(current)();
+      });
+    });
+    refreshProgress(picker);
+    return true;
   }
 
   function pickBox(order, line, label) {
     if (shared) {
+      const panel=picker;
       const row = element('div','pick-row delivery-row');
-      const locked=Boolean(order.finalizedDocumentId);
+      let saving=false;
+      let pickSaved;
       const check=element('input');
       check.type='checkbox';
-      check.checked=line.picked && !line.unavailable;
-      check.disabled=locked || line.unavailable;
       I18n.bind(check,'aria-label',()=>I18n.t('已拿货','Picked')+' · '+order.restaurant+' · '+productName(line));
       const item=element('label','pick-item');
       const detail=element('span','pick-detail');
       detail.append(element('span','',label),element('strong','',()=>amount(line.quantity,line.unit)));
       item.append(check,detail);
+      const error=element('small','pick-error');
+      error.setAttribute('role','alert');
+      function update() {
+        const locked=Boolean(order.finalizedDocumentId);
+        check.checked=line.picked && !line.unavailable;
+        check.disabled=locked || line.unavailable;
+        check.setAttribute('aria-disabled',String(check.disabled || saving));
+        // Allow typing while the pick request is in flight. The editor waits
+        // for the persisted line version before submitting quantities.
+        action.disabled=locked || (saving && (!line.picked || line.unavailable));
+        action.className=line.picked && !line.actual && !line.unavailable ? 'stamp':'quiet';
+        row.setAttribute('aria-busy',String(saving));
+        I18n.refresh(row);
+      }
+      function saved(patch) {
+        changeNumber++;
+        lastOrders='';
+        if (!patch || patch.id!==line.id) {
+          // Old servers and stored receipts may lack the updated line.
+          if (panel===picker) render();
+          return;
+        }
+        Object.assign(line,patch);
+        error.textContent='';
+        update();
+        refreshProgress(panel);
+      }
       async function mark(type,picked) {
-        check.disabled=action.disabled=true;
+        if (saving) return;
+        const previous={picked:line.picked,actual:line.actual,unavailable:line.unavailable};
+        saving=true;
+        panel.pending++;
+        changeNumber++;
+        error.textContent='';
+        line.unavailable=type==='missing';
+        line.picked=line.unavailable || Boolean(picked);
+        if (type!=='pick') line.actual=null;
+        update();
+        refreshProgress(panel);
         try {
-          await Delivery.mark(order,line,type,picked);
-          await render();
-        } catch (error) {
-          check.checked=line.picked && !line.unavailable;
-          check.disabled=locked || line.unavailable;
-          action.disabled=locked;
-          I18n.bind(notice,'textContent',()=>error.message);
+          const result=await Delivery.mark(order,line,type,picked);
+          saved(result.line);
+          return Boolean(result.line);
+        } catch (cause) {
+          Object.assign(line,previous);
+          error.textContent=cause instanceof TypeError ?
+            I18n.t('连接中断，请核对后重试。','Connection lost. Check and retry.') : cause.message;
+          lastOrders='';
+        } finally {
+          changeNumber++;
+          saving=false;
+          panel.pending--;
+          update();
+          refreshProgress(panel);
         }
       }
+      // Keep keyboard focus on the checkbox while preventing duplicate writes.
+      check.onclick=event=>{ if (saving) event.preventDefault(); };
       check.onchange=()=>{
         if (!check.checked && line.actual) {
           if (!window.confirm(I18n.t('撤销拿货并清除这项实供和金额？','Unpick and clear the delivered quantity and amount?'))) {
@@ -196,19 +262,20 @@
           }
           return mark('reset');
         }
-        return mark('pick',check.checked);
+        pickSaved=mark('pick',check.checked);
       };
-      const status=()=>line.unavailable ? I18n.t('缺货','Out of stock')+(locked?'':I18n.t(' · 恢复',' · Restore')) :
+      const status=()=>line.unavailable ? I18n.t('缺货','Out of stock')+(order.finalizedDocumentId?'':I18n.t(' · 恢复',' · Restore')) :
         !line.picked ? I18n.t('缺货','Out of stock') :
         line.actual ? amount(line.actual.quantity,line.actual.unit)+' · RM '+line.actual.amount :
         I18n.t('填实供','Enter actual');
-      const action=button(status,line.picked && !line.actual && !line.unavailable ? 'stamp':'quiet',()=>{
+      const action=button(status,'quiet',()=>{
         if (line.unavailable) return mark('reset');
-        if (line.picked) return Delivery.edit(order,line,render,access);
+        if (line.picked) return Delivery.edit(order,line,saved,access,saving ? pickSaved : null);
         if (window.confirm(label()+' · '+I18n.t('确认缺货？','Mark out of stock?'))) return mark('missing');
       });
-      action.disabled=locked;
-      row.append(item,action);
+      panel.refresh.set(line,update);
+      row.append(item,action,error);
+      update();
       return row;
     }
     const row = element('label', 'pick-row' + (line.picked ? ' is-picked' : ''));
@@ -277,9 +344,11 @@
     const lines = orders.flatMap(order => order.lines);
     const left = lines.filter(line => !line.picked).length;
     const waiting=shared ? lines.filter(line=>line.picked && !line.actual && !line.unavailable).length : 0;
-    tableHead(shared ? msg('勾选已拿货','Tick when picked') :
+    const header=tableHead(shared ? msg('勾选已拿货','Picked') :
       singleOrder ? msg('商品', 'Products') : msg(orders.length + ' 张订单', orders.length + (orders.length === 1 ? ' order' : ' orders')),
       ()=>pickingProgress(left,waiting));
+    if (shared) picker={orders,lines,shape:pickingShape(orders),refresh:new Map(),pending:0,
+      progress:header.lastElementChild};
     for (const [zone, records] of groups(orders)) {
       const group = element('section', 'group');
       group.append(element('h2', 'zone-title', zone === '未分区' ? msg(zone, 'Unassigned') : zone));
@@ -289,7 +358,12 @@
       }
       view.append(group);
     }
-    if (singleOrder && left === 0 && !waiting) view.append(button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date)));
+    if (singleOrder && (shared || left===0)) {
+      const done=button(msg('回单簿', 'Back to orders'), 'stamp back', () => go('orders', date));
+      done.hidden=Boolean(left || waiting);
+      if (shared) picker.done=done;
+      view.append(done);
+    }
     if (singleOrder) {
       for (const order of orders) {
         const photos = access.cloud ? photoKeys(order.id) : order.sourceImageId ? [order.sourceImageId] : [];
@@ -365,39 +439,53 @@
     function choose(rows,card) {
       view.replaceChildren(button(msg('‹ 餐馆','‹ Restaurants'),'quiet back',()=>{list();card.focus();}));
       heading(rows[0].restaurant);
-      const selected=new Set([rows[0]]);
-      const tools=element('div','note-options');
+      const byDay=new Map(rows.map(row=>[row.date,row]));
+      const selected=new Set([rows[0].date]);
+      const layout=element('div','note-planner');
+      const summary=element('section','note-summary');
+      const count=element('h3','',()=>I18n.t('已选 '+selected.size+' 天',selected.size+' selected'));
+      const choices=element('div','chosen-days');
+      const controls=element('div','note-output');
       const language=element('select');
       I18n.bind(language,'aria-label','PDF 语言','PDF language');
       language.add(new Option('中文','zh'));
       language.add(new Option('English','en'));
       language.value=I18n.lang;
-      const preview=button(msg('查看 PDF','View PDF'),'stamp',()=>Delivery.note([...selected],language.value));
-      const count=element('p','sub',()=>I18n.t('已选 '+selected.size+' 天',selected.size+' selected'));
+      const preview=button(msg('查看 PDF','View PDF'),'primary',()=>Delivery.note([...selected].map(day=>byDay.get(day)),language.value));
       const hint=element('p','sub');
+      const cal=PaperDates.calendar({
+        start:rows[0].date,available:new Set(byDay.keys()),selected:key=>selected.has(key),
+        pick:key=>{if(selected.has(key)) selected.delete(key);else selected.add(key);update();}
+      });
       function update() {
-        const originals=[...selected].filter(r=>r.official).length;
+        let originals=0;
+        choices.replaceChildren();
+        for(const day of [...selected].sort()){
+          const row=byDay.get(day);
+          if(row.official) originals++;
+          const line=element('div','chosen-day');
+          line.append(element('span','',()=>PaperDates.format(day)));
+          if(access.cloud) line.append(element('small',row.official?'issued':'',row.official?msg('正式','Final'):msg('草稿','Draft')));
+          const remove=button('×','remove-day',()=>{
+            selected.delete(day);cal.refresh();update();
+            cal.root.querySelector('button[aria-pressed]:enabled')?.focus({preventScroll:true});
+          });
+          I18n.bind(remove,'aria-label',()=>I18n.t('移除 ','Remove ')+PaperDates.format(day));
+          line.append(remove);
+          choices.append(line);
+        }
+        if(!selected.size) choices.append(element('p','sub',msg('点日期加入送货单','Select delivery dates')));
         language.disabled=originals===selected.size;
         preview.disabled=!selected.size || selected.size>93;
         hint.hidden=!originals && selected.size<=93;
         I18n.bind(hint,'textContent',selected.size>93 ? msg('一次最多选 93 天','Select up to 93 days') :
           msg('正式单保留原件语言','Finalized notes keep their original language'));
-        I18n.refresh(tools);
+        I18n.refresh(count);
       }
-      tools.append(language,preview,count,hint);
-      view.append(tools);
-      const days=element('div','note-days');
-      for (const row of rows) {
-        const label=element('label');
-        const input=element('input');
-        input.type='checkbox';
-        input.checked=selected.has(row);
-        input.onchange=()=>{if(input.checked) selected.add(row); else selected.delete(row);update();};
-        label.append(input,element('span','',row.date));
-        if (access.cloud) label.append(element('small','',row.official ? msg('正式','Final') : msg('草稿','Draft')));
-        days.append(label);
-      }
-      view.append(days);
+      controls.append(language,preview);
+      summary.append(count,controls,hint,choices);
+      layout.append(cal.root,summary);
+      view.append(layout);
       update();
     }
     for (const rows of groups.values()) {
@@ -414,18 +502,49 @@
     list();
   }
 
+  function clearPage() {
+    picker=null;
+    lastOrders='';
+    displayedRoute='';
+    imageUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
+    view.replaceChildren();
+  }
+
+  function showOrders(orders,{section,date,id}) {
+    const snapshot=JSON.stringify(orders);
+    const single=section==='order' && orders.find(order=>order.id===id);
+    const selected=single ? orders.filter(order=>order.restaurant===single.restaurant) : orders;
+    if (displayedRoute===location.hash && picker && syncPicker(selected)) {
+      lastOrders=snapshot;
+      return;
+    }
+    // No asynchronous work between clearing the page and painting the new rows.
+    clearPage();
+    displayedRoute=location.hash;
+    lastOrders=snapshot;
+    if (section==='order' && !single) {
+      heading(msg('订单','Orders'));
+      emptyState(msg('找不到这张单','Order not found'),button(msg('回单簿','Back to orders'),'stamp',()=>go('orders',date)));
+    } else if (section==='orders') ordersPage(orders,date);
+    else pickingPage(selected,date,single);
+  }
+
   async function render() {
     if (!access) return;
     const currentRender = ++renderNumber;
-    imageUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
     const {section, date, id} = locationState();
     if ((section === 'settings' && access.role === 'staff') || (!canImport && ['new','text','scan'].includes(section))) {
       go('orders',date);
       return;
     }
     dayInput.value = date;
-    dayInput.hidden = section==='notes';
-    view.replaceChildren();
+    I18n.refresh(dayInput);
+    dayInput.hidden = ['notes','new','text','scan','settings'].includes(section);
+    const listPage=['orders','order','picking'].includes(section);
+    if (!listPage || displayedRoute!==location.hash) {
+      clearPage();
+      if (listPage) view.append(element('p','sub',msg('正在读取订单…','Loading orders…')));
+    }
     I18n.bind(notice, 'textContent', '', '');
     navigation.forEach(node => {
       const current = node.dataset.nav === (['settings', 'picking','notes'].includes(section) ? section : 'orders');
@@ -505,28 +624,30 @@
       });
       return;
     }
+    const change=changeNumber;
+    loadingOrders=currentRender;
     try {
       const orders = shared ? await Delivery.read(date) : Ledger.readOrders(window.localStorage).filter(order => order.date === date);
-      if (currentRender !== renderNumber) return;
-      lastOrders = JSON.stringify(orders);
-      if (section === 'order') {
-        const order = orders.find(candidate => candidate.id === id);
-        if (order) pickingPage(orders.filter(ticket => ticket.restaurant === order.restaurant), date, order);
-        else {
-          heading(msg('订单', 'Orders'));
-          emptyState(msg('找不到这张单', 'Order not found'), button(msg('回单簿', 'Back to orders'), 'stamp', () => go('orders', date)));
-        }
-      } else if (section === 'picking') pickingPage(orders, date);
-      else ordersPage(orders, date);
+      if (currentRender !== renderNumber || picker?.pending || (picker && change!==changeNumber)) return;
+      showOrders(orders,{section,date,id});
     } catch (error) {
+      if (currentRender!==renderNumber) return;
+      if (displayedRoute===location.hash) {
+        I18n.bind(notice,'textContent','同步暂停，请检查连接。','Sync paused. Check connection.');
+        notice.dataset.sync='paused';
+        return;
+      }
+      clearPage();
       heading(msg('送货单簿', 'Order book'));
       emptyState(() => I18n.error(error.message || '订单暂时读不出来。'), button(msg('重试', 'Retry'), 'stamp', render));
+    } finally {
+      if (loadingOrders===currentRender) loadingOrders=0;
     }
   }
 
   I18n.bind(document.querySelector('title'), 'textContent', '鲜配助手 · 送货单簿', 'ShopHelper · Order book');
   I18n.bind(document.getElementById('brand-label'), 'textContent', '鲜配助手', 'ShopHelper');
-  I18n.bind(dayInput, 'aria-label', '送货日期', 'Delivery date');
+  PaperDates.decorate(dayInput,()=>dayInput.value,true);
   I18n.bind(document.querySelector('nav.tabs'), 'aria-label', '主导航', 'Main navigation');
   I18n.bind(document.querySelector('[data-nav="settings"]'), 'textContent', '设置', 'Settings');
   I18n.bind(document.querySelector('[data-nav="orders"] span'), 'textContent', '订单', 'Orders');
@@ -538,10 +659,9 @@
   I18n.bind(languageSwitch, 'aria-label', 'Switch to English', '切换至中文');
   languageSwitch.addEventListener('click', () => I18n.setLanguage(I18n.t('en', 'zh')));
   navigation.forEach(node => node.addEventListener('click', () => go(node.dataset.nav, locationState().date)));
-  dayInput.addEventListener('change', () => {
-    const current = locationState();
-    if (dayInput.value) go(current.section === 'order' ? 'orders' : current.section, dayInput.value);
-    else dayInput.value = current.date;
+  dayInput.addEventListener('click',()=>{
+    const current=locationState();
+    PaperDates.open(current.date,key=>go(current.section==='order'?'orders':current.section,key));
   });
   window.addEventListener('hashchange', () => {
     render();
@@ -557,21 +677,24 @@
   if (shared) {
     let checking=false;
     setInterval(async()=>{
-      const {section,date}=locationState();
-      if (!access || checking || document.hidden || document.querySelector('dialog[open]') || !['orders','order','picking'].includes(section)) return;
+      const route=locationState();
+      if (!access || checking || loadingOrders===renderNumber || picker?.pending || document.hidden || document.querySelector('dialog[open]') || !['orders','order','picking'].includes(route.section)) return;
       checking=true;
       const version=renderNumber;
+      const change=changeNumber;
       try {
-        const orders=await Delivery.read(date);
-        if (version===renderNumber && !document.querySelector('dialog[open]') &&
-            (JSON.stringify(orders)!==lastOrders || notice.dataset.sync==='paused')) {
-          delete notice.dataset.sync;
-          render();
+        const orders=await Delivery.read(route.date,lastOrders);
+        if (version===renderNumber && change===changeNumber && !picker?.pending && !document.querySelector('dialog[open]')) {
+          if (notice.dataset.sync==='paused') {
+            delete notice.dataset.sync;
+            I18n.bind(notice,'textContent','','');
+          }
+          if (orders!==null && JSON.stringify(orders)!==lastOrders) showOrders(orders,route);
         }
       } catch {
         if (version===renderNumber) {
           notice.dataset.sync='paused';
-          notice.textContent=I18n.t('同步暂停，请检查连接。','Sync paused. Check connection.');
+          I18n.bind(notice,'textContent','同步暂停，请检查连接。','Sync paused. Check connection.');
         }
       } finally { checking=false; }
     },2000);

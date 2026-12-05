@@ -4,6 +4,20 @@ const assert = require('node:assert/strict');
 const {readCatalog,listOrders,history} = require('../legacy-read.cjs');
 const {total} = require('../fulfillment.js');
 
+test('a single authenticated poll distinguishes an empty day from a revoked session',async()=>{
+  const day='2026-12-05';
+  let calls=0;
+  const empty=await listOrders(async(sql,args)=>{
+    calls++;
+    assert.deepEqual(args,[day,'session-digest']);
+    assert.match(sql,/s\.expires_at>now\(\) AND u\.active/);
+    return {rows:[{order_id:null}]};
+  },day,'session-digest');
+  assert.equal(calls,1);
+  assert.deepEqual(empty,[]);
+  await assert.rejects(listOrders(async()=>({rows:[]}),day,'revoked'),{statusCode:401});
+});
+
 test('legacy catalog revision includes removal of a special price and retains inactive products',async()=>{
   const snapshot = {
     zones:null,restaurants:null,products:[{id:'p',active:false}],

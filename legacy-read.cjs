@@ -41,9 +41,24 @@ async function readCatalog(query) {
   return {...catalog,revision:hash.readUIntBE(0,6)};
 }
 
-async function listOrders(query,dayOrIds) {
+const sessionSql=parameter=>`SELECT u.id,u.name,u.role,u.can_import,u.can_finalize
+  FROM shop_private.sessions s JOIN shop_private.users u ON u.id=s.user_id
+  WHERE s.token_hash=${parameter} AND s.expires_at>now() AND u.active AND u.role IN ('owner','admin','staff')`;
+
+async function sessionUser(query,key) {
+  const user=(await query(sessionSql('$1'),[key])).rows[0];
+  if (!user) throw Object.assign(Error('请重新登录'),{statusCode:401});
+  return user;
+}
+
+async function listOrders(query,dayOrIds,sessionKey) {
   // A multi-day delivery note needs just the selected orders in one snapshot.
   const filter = Array.isArray(dayOrIds) ? 'o.id=ANY($1::text[])' : 'o.delivery_date=$1::date';
+  // One snapshot authenticates the poll and reads its rows. An authorized
+  // empty day yields a single null order. A revoked session yields no rows.
+  const authenticated=sessionKey!==undefined;
+  const source=authenticated ? `(${sessionSql('$2')}) AS viewer LEFT JOIN shop_private.orders o
+    ON ${filter} AND o.deleted_at IS NULL` : 'shop_private.orders o';
   const {rows} = await query(`
     SELECT o.id AS order_id,o.restaurant_id,o.restaurant_name,o.delivery_date::text AS day,
            o.created_at,o.version AS order_version,o.finalized_document_id,o.original_text,
@@ -51,15 +66,17 @@ async function listOrders(query,dayOrIds) {
            i.ordered_quantity,i.ordered_unit,i.billing_unit,i.price_snapshot::text,
            i.actual_quantity,i.actual_unit,i.actual_confirmed,i.unavailable,i.amount::text,
            i.version,t.version AS task_version,t.state
-    FROM shop_private.orders o
+    FROM ${source}
     LEFT JOIN shop_private.order_items i ON i.order_id=o.id
     LEFT JOIN shop_private.zones z ON z.id=i.zone_id
     LEFT JOIN shop_private.picking_tasks t ON t.order_item_id=i.id
-    WHERE ${filter} AND o.deleted_at IS NULL
+    ${authenticated?'':'WHERE '+filter+' AND o.deleted_at IS NULL'}
     ORDER BY o.created_at DESC,o.id,i.position,i.id
-  `,[dayOrIds]);
+  `,authenticated?[dayOrIds,sessionKey]:[dayOrIds]);
+  if (authenticated && !rows.length) throw Object.assign(Error('请重新登录'),{statusCode:401});
   const orders = new Map();
   for (const row of rows) {
+    if (row.order_id==null) continue;
     if (!orders.has(row.order_id)) {
       orders.set(row.order_id,{
         id:row.order_id,restaurantId:row.restaurant_id,restaurant:row.restaurant_name,
@@ -94,4 +111,4 @@ async function history(query) {
   return rows;
 }
 
-module.exports = {readCatalog,listOrders,history};
+module.exports = {readCatalog,listOrders,history,sessionUser};

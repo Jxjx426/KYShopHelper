@@ -1,89 +1,69 @@
-# 鲜配助手 · 送货单簿
+<p align="center"><img src="docs/images/mark.svg" width="94" height="94" alt="ShopHelper order book"></p>
+<h1 align="center">ShopHelper · 鲜配助手</h1>
+<p align="center"><strong>A bilingual order book for my parents’ fresh produce shop in Malaysia.</strong></p>
+<p align="center"><a href="https://kyshophelper.netlify.app/?lang=en">Open the shop</a> · <a href="#try-it-locally">Try it locally</a> · <a href="#how-it-works">Architecture</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
-给家里鲜货店用的手机单簿。按送货日期记下餐馆订了什么，到货架前就能逐项勾货。首页一家餐馆一行，右手边的印章直接回到这家的配货清单。
+## Why I built it
 
-店里的需求和第二款「纸本单簿」设计来自赛前的 [ShopHelper 原型](https://github.com/Jxjx426/shopHelper)。这个版本于 2026 年 12 月 1 日在新仓库开始实现，开发中使用了 Codex。
+When I covered a shift at my parents’ shop, Dad sent me a picking list on WhatsApp. Two items on the same shelf could be far apart on the list, so I kept walking back across the shop. At the scales, we still had to copy the weights and work out what each restaurant owed.
 
-## 本机试用
+ShopHelper gives the family one list arranged by **where the food is kept**. Someone can tick a bag as picked, someone else can weigh it, and the person preparing the delivery note can see exactly what to charge.
 
-### 正式账本与本机试单
+<table>
+<tr><th>Track restaurant orders</th><th>Pick and weigh</th><th>Prepare the delivery note</th></tr>
+<tr>
+<td><img src="docs/images/orders.png" width="255" alt="Restaurant orders in the mobile order book"></td>
+<td><img src="docs/images/picking.png" width="255" alt="Shared picking list with separate checkboxes and delivered quantities"></td>
+<td><img src="docs/images/notes.png" width="255" alt="Calendar with three dates selected for a combined PDF"></td>
+</tr>
+</table>
 
-这台电脑已设置两个独立入口。日常营业请打开 [正式账本](http://127.0.0.1:4174/)，使用 ShopHelper 1.0 的店员或店主账号登录。确认订单、修改目录或配货会直接写入旧店 Supabase 的 `shop_private` 表。两版共享同一份记录。已有订单需要明确确认追加，已经开始配货或定稿的订单不能追加。两版沿用同一个正式单号序列。截图原件仍保存在录单浏览器，正式库保存核对后的文字和来源行号。
+*These screenshots use demonstration data. The live shop requires staff access and saves real orders.*
 
-[本机试单](http://127.0.0.1:4173/) 保留原来的浏览器资料和 SQLite 订单。两个入口有各自的草稿与订单。以下本机备份命令只备份本机试单，正式账本沿用旧店备份。
+## Try it locally
 
-在另一台电脑启用时，用 Node.js 24 执行 `npm ci`，在私有 `.env.local` 配置同一项目的 `DATABASE_URL`、`SUPABASE_URL`、`SHOP_DB_CA_FILE=assets/supabase-ca.crt` 和 `KYSHOP_LIVE_PORT=4174`，然后运行 `npm start`。核对证书与项目匹配。正式入口仅绑定本机回环地址，使用旧版账号权限，和下方独立的本地团队模式互斥。部署到公网需要另行配置 HTTPS。正式读写适配以赛前 ShopHelper d62d3ed 的表结构、登录、权限、价格、审核和事务规则为依据。
+Use a fresh checkout with **Node.js 24**. The local walkthrough works without a shop account, database credentials or an AI key.
 
-使用 Node.js 24，首次在项目文件夹运行 `npm ci` 安装截图处理依赖，随后运行 `npm start`，打开 <http://127.0.0.1:4173>。双击 `index.html` 可预览界面。本机服务提供截图、店铺设置和带目录的接单。
-
-点「接新单」，选餐馆并粘贴收到的订单消息。按原文行号核对商品、数量和单位，排除无需配货的行，再点「确认订单」。也可以切换到「手动填写」逐项录入。回到单簿，点餐馆右侧的「去配货」逐项勾货。文字单的配货页可展开「原消息」查看。底部的「全店配货」列出同一天各家餐馆的货。右上角可换送货日期。
-
-打开单簿时，浏览器会把已有订单按原编号同步到服务端的 `.private/orders.sqlite`。旧单需要在原设备、原浏览器和原网址打开一次才能同步。已勾选的旧单可以点「补实供」确认数量和价格。「历史订单」按送货日期查找。截图原件和未确认草稿仍在录单设备的浏览器里。
-
-### 配货与送货单
-
-按餐馆或「全店配货」进入货区。拿到货先勾选，称重后再填实供数量和价格。勾选只代表已拿货。实供与订购相差达到 20%（包括正负 20%）需要再次确认，旧店更严格的重量提醒也会保留。公斤与克会先换算，件数与重量无法直接比较。按公斤计价的商品也可填克。缺货项计零，误操作可撤销。每行金额按实供换算后四舍五入到分，再合计。同一天同一家餐馆的多张本机订单会一起显示。
-
-当天的单可直接点餐馆旁的「PDF」。跨日时打开「送货单」，选餐馆、勾日期，再选中文或英文。多天按日期从早到晚合成一份 PDF，每天另起一页，保留各自金额。点预览页可放大，核对后可下载或打印。支持文件分享的手机浏览器还会显示「分享」，可在系统菜单选择 WhatsApp 和收件人。其他设备可下载后作为文件发送。
-
-正式账本未定稿的单会标「草稿」。英文版优先使用商品英文名，缺少英文名时保留原名。已定稿的单沿用原件语言和编号。若原件存放在 Supabase Storage，服务端需配置旧店的 `SUPABASE_SERVICE_ROLE_KEY` 和对应的 `SUPABASE_STORAGE_BUCKET`（默认 `shop-private`）。请勿将密钥放入浏览器或提交到仓库。
-
-有定稿权限的账号可打开正式账本的单日草稿，在 PDF 预览里点「定稿」。逐项核对后确认，系统会分配单号、保存原件并锁定订单。多日合订前请分别定稿。本机试单不会分配正式单号。
-
-### Netlify 正式站
-
-发布目录为 `dist`，只复制公开页面和 PDF 查看器。函数使用与本机正式入口相同的数据库与登录权限。按 `netlify.toml` 构建，配置上文的数据库、证书和存储变量，以及下方 Gemini 变量。无需上传本机试单、签名密钥或备份。部署后请使用独立店员账号登录，配货页面前台约每两秒同步一次。请留意托管请求用量。
-
-正式账本的 AI 识别会在首次请求时建立私有表 `shop_private.ky2_scan_attempts`，在多个函数实例间共享缓存、重试状态和额度记录。新版计算额度时计入旧版调用，旧版不会反向计入新版调用。两版同时使用时请留意总额度。
-
-### 本机局域网试用
-
-默认服务只接受本机连接。多设备模式需要各台设备都信任的 HTTPS 证书和可访问的主机名。在私有目录放入 `cert.pem`、`key.pem` 和 `team.json`。账号文件以用户名为键，每个值含 `role` 和 `password`。至少一个账号角色为 `owner`，其余可用 `staff`，每人单独设置至少 12 个字符的密码。仅在准备好共享时，在本机 `.env.local` 设置 `KYSHOP_TEAM=https://你的主机名:4173` 并重启。该模式在局域网接口监听，各设备打开同一 HTTPS 地址并登录。店员可接单、查看订单和价格、配货及打印，店主另可修改目录。浏览器每两秒检查进度，同一行有冲突时需刷新核对。
-
-### 备份与恢复
-
-先在各录单浏览器打开单簿完成同步，暂停录单和修改设置。以下命令在项目目录运行，每次使用新的目标目录。
-
-```powershell
-node backup.cjs backup .private .private/backup-20261204
-node backup.cjs restore .private/backup-20261204 .private/restored-20261204
+```sh
+npm ci
+npm start
 ```
 
-备份包含商品目录与服务端订单、价格和配货状态。恢复后可通过 `KYSHOP_DATA_DIR` 指向恢复目录，重启服务并用新的浏览器配置核对。原图、浏览器草稿、识别缓存、账号与证书各自保存在原位置。团队模式启用前需另行配置账号与证书。
+Open the [English demo](http://127.0.0.1:4173/?lang=en) or the [Chinese demo](http://127.0.0.1:4173/?lang=zh). Use the same address in two tabs to watch picking progress sync.
 
-### 截图和文字识别
+### Follow one order
 
-在「接新单」选「截图」，选餐馆并上传静态 PNG、JPG 或 WebP，最多 5 MiB。可以裁剪表格、遮盖私人信息，并在发送前查看处理后的范围。核对时可展开原图，修改数量或单位、排除空行，也可以手动补行。确认入单后，从配货单展开「原始截图」仍可对照。草稿和原图保存在本机浏览器。
+1. **Set up a shelf.** In **Settings**, add a zone called *Produce*, a restaurant called *Demo Café* and a product called *Cucumber*. Assign it to Produce, add the Malay alias `timun`, and set the price to **RM 5.00/kg**.
+2. **Take the order.** Choose a delivery date. Under **New order**, select Demo Café and paste `timun 2 kg`. Review the match, check it against the message and confirm. If a product is unfamiliar, type part of its name in the review row to find it.
+3. **Hand off at the scales.** Tick Cucumber in **Picking list**. The other tab shows that the bag has been picked and still needs a quantity.
+4. **Catch a discrepancy.** Enter **1.6 kg**. The app asks you to confirm a **20% shortfall**. Cancel to correct a typo, or accept the weight to charge **RM 8.00**.
+5. **Check the PDF.** Open the restaurant’s **PDF**. Under **Delivery notes**, choose a language and one or more dates. Download, print or share the file on a supported device.
 
-文字单先按本地规则整理。仍有疑问时，点「识别待核对行」，同意后才把相应原文行发给 Gemini。截图发送处理后的图。遇到断线、限额或识别结果不完整，可保留已核对的行，继续手填。核对并确认后才会建立配货单。
+In the live shop, an authorized user can finalize a single day, issue a document number and lock the order. Combined PDFs preserve the original language and amount of each finalized note.
 
-要使用 Gemini，请先为这家店的 Google 项目创建 API key。[Google AI Studio 密钥页](https://aistudio.google.com/apikey)
+## How it works
 
-在项目目录的 `.env.local` 中，把 key 填在 `GEMINI_API_KEY=` 后面。确认这个 Google 项目未启用计费后，再把 `GEMINI_FREE_TIER_CONFIRMED` 从 `false` 改为 `true`。保存文件并重启本机服务。新电脑可用以下两行创建该文件。
+![Phones connect to a Node.js service on Netlify. The service uses Supabase for records and PDFs and can request extraction from Gemini with consent.](docs/images/architecture.svg)
 
-```dotenv
-GEMINI_API_KEY=
-GEMINI_FREE_TIER_CONFIRMED=false
-```
+| Decision | What the shop sees | Implementation |
+| --- | --- | --- |
+| Read the message | Rules match catalog names, aliases and units first. Staff can opt in to Gemini for unresolved text or a cropped, redacted order image. They review every order before saving. | [Parser](text-order.js) · [Prompt](ai-engine.cjs) · [Review](ai-review.cjs) |
+| Share the work | A tick appears immediately and rolls back if saving fails. Active screens check for changes about every two seconds. Unchanged orders stay on the phone, and stale edits are rejected. | [Browser](app.js) · [Order writes](live-orders.cjs) |
+| Charge for what left the shop | Restaurant prices take priority. The app converts grams and kilograms, flags differences of **±20% or more** and keeps stricter shop warnings. AI never calculates the bill. | [Quantity checks](supply-warning.cjs) · [Totals](fulfillment.js) |
+| Keep the original | Live totals round each line to the cent and the final bill to RM 0.10. The server checks the preview again before issuing a number and verifies the archived PDF by its hash. | [Finalization](finalize.cjs) · [Archive](stored-pdf.cjs) |
 
-`npm start` 和 `node serve.cjs` 都会读取此文件，已有的环境变量优先。Git 会忽略 `.env.local`。缺少 key 时仍可用本地文字规则或对照图片手动核单。
+The local book uses SQLite for orders and a JSON catalog. Live mode connects to an existing compatible ShopHelper database. Original photos and unsent drafts stay on the recording device. Staff can finish a review manually if extraction fails or quota runs out.
 
-模型沿用旧版的 `gemini-3.1-flash-lite`。服务端将识别缓存、请求记录和配额冷却保存在 `.private/recognition.sqlite`。本机默认每分钟最多 3 次、每天最多 20 次，按旧版的太平洋时区计算。
+### Verification and deployment
 
-右上角的「EN / 中文」可随时切换界面语言，浏览器会记住选择。演示时可直接打开 [English order book](http://127.0.0.1:4173/?lang=en)。英文界面优先显示目录中已填写的英文品名；餐馆和货区沿用店里的名称。以后新增的页面和操作提示也使用同一语言选择。订单原文、识别请求、价格和保存的单位独立于界面语言。
+- Run `npm test` for parsing, validation, pricing, permissions, PDFs and recovery.
+- The [four-browser check](scripts/verify-four-clients.cjs) exercises simultaneous picks, stale edits, the exact 20% boundary and identical finalized PDFs. Its `--netlify` mode alternates between two local function instances. The [scan check](scripts/verify-cloud-scans.cjs) tests shared quotas and retries. Both use isolated fixtures and require the dependencies listed in their scripts.
+- [Setup and deployment](docs/operations.md) covers optional Gemini, Supabase, runtime secrets and local backups.
 
-### 店铺资料
+## Build history and credits
 
-右上角进入「设置」。在「商品」展开货区，或直接搜索中英文品名和别名。点商品行可修改货区、单位和默认价。在「餐馆」维护名称和别名，在「货区」调整分区和排序。「餐馆专价」按餐馆展开，点商品行可修改该计价单位的专价。手动接单选好商品和单位后会显示适用价格，保存时保留当时的价格。
+[Competition brief and two-minute demo plan](docs/submission.md)
 
-本机目录保存在 `.private/catalog.json`。用旧版店主导出的完整 Stage 3 业务备份，运行 `node import-legacy.cjs "<备份文件路径>"` 即可导入目录。备份原件保存在 `.private/backups/`，带有旧订单、图片和送货单。纸本版当前直接使用其中的餐馆、货区、商品、单位和价格。目录和备份仅供本机使用，Git 忽略整个 `.private/`。新电脑需要单独迁移这份私有资料。
+This edition is part of [ILMUcode · Jom Bina](https://hackathon.ilmu.ai/competitions/2). It builds on my [pre-event ShopHelper prototype](https://github.com/Jxjx426/shopHelper/tree/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c). The shop workflow, extraction prompt, parsing and review rules, database layout, pricing and document conventions come from that work.
 
-## 代码来源
-
-文字解析、识别请求、审核规则和图片缩放适配自 [ShopHelper 原型 d62d3ed](https://github.com/Jxjx426/shopHelper/tree/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c)。相关实现见原型的 [订单解析](https://github.com/Jxjx426/shopHelper/blob/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c/src/lib/extraction.ts)、[识别请求](https://github.com/Jxjx426/shopHelper/blob/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c/src/lib/gemini.server.ts) 和 [导入服务](https://github.com/Jxjx426/shopHelper/blob/d62d3edcb25d0214838a8e5b36cab1e3d51cb85c/src/lib/imports.server.ts)。PDF 字体及许可见 [字体说明](assets/pdf-fonts/README.md)。
-
-## 验证
-
-运行 `npm test` 执行 `tests/` 下的自动测试，覆盖订单审核、配货、定价、PDF、权限和备份恢复。真实手写订单的识别效果需用脱敏样本另行验证。
-
-多设备和云端验证脚本需要独立测试数据库，依赖及配置见各脚本开头。先运行 `node scripts/build-site.cjs` 生成发布目录，再用 `node scripts/verify-four-clients.cjs` 检查多端同步、冲突、权限与定稿。用 `node scripts/verify-cloud-scans.cjs` 检查跨实例识别。
+During build week I developed the paper-style bilingual interface, connected it to the existing ledger, added explicit quantity checks and tested the workflow across four browser sessions. [Commit history](https://github.com/Jxjx426/KYShopHelper/commits/main/) records the changes. OpenAI Codex assisted development and testing. Google Gemini is the optional extraction provider. PDFs embed [Noto Sans CJK under the SIL Open Font License](assets/pdf-fonts/README.md).

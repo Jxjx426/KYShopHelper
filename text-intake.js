@@ -95,6 +95,7 @@
       text.rows = 7;
       text.value = state.text;
       grid.append(field(restaurant, '餐馆', 'Restaurant'), field(delivery, '送货日期', 'Delivery date'));
+      PaperDates.attach(delivery);
       const actions = ui('div', 'form-actions');
       const review = ui('button', 'primary', '核对订单', 'Review order');
       review.type = 'submit';
@@ -167,14 +168,6 @@
       form.noValidate = true;
       const customer = ui('p', 'text-order-customer');
       customer.textContent = restaurant.name + ' · ' + state.date;
-      const choices = ui('datalist');
-      choices.id = 'text-order-products';
-      for (const product of products) {
-        const option = ui('option');
-        I18n.bind(option, 'value', () => choiceName(product));
-        option.label = [...new Set([product.name, product.english_name, ...product.aliases].filter(Boolean))].join(' / ');
-        choices.append(option);
-      }
       const list = ui('div', 'text-order-lines');
       const verified = ui('input');
       verified.type = 'checkbox';
@@ -230,7 +223,7 @@
         const fields = ui('div', 'text-order-fields');
         const name = ui('input');
         name.type = 'text';
-        name.setAttribute('list', choices.id);
+        ProductSearch.attach(name, products, choiceName);
         if (!productById.has(line.productId)) line.productId = '';
         I18n.bind(name, 'value', () => line.typed || (productById.has(line.productId) ? choiceName(productById.get(line.productId)) : ''));
         const quantity = ui('input');
@@ -262,8 +255,8 @@
           const product = OrderCatalog.lookup(products, name.value);
           const newId = product?.id || '';
           if (newId !== line.productId) {
-            if (!product?.units.some(rule => rule.orderUnit === line.unit)) {
-              line.unit = product?.units.length === 1 ? product.units[0].orderUnit : '';
+            if (product && !product.units.some(rule => rule.orderUnit === line.unit)) {
+              line.unit = product.units.length === 1 ? product.units[0].orderUnit : '';
             }
             line.productId = newId;
             showUnits();
@@ -294,7 +287,7 @@
         rowControls.push({line, details, name, quantity, unit});
         list.append(section);
       }
-      form.append(customer, choices, list, finalCheck, feedback, warning, actions);
+      form.append(customer, list, finalCheck, feedback, warning, actions);
       body.append(form);
       form.addEventListener('submit', async event => {
         event.preventDefault();

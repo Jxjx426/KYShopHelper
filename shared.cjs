@@ -21,6 +21,7 @@ function openBook(directory) {
     return db.prepare('SELECT body FROM orders WHERE day=? ORDER BY rowid DESC').all(day).map(row=>JSON.parse(row.body));
   }
   function write(change) {
+    let savedLine;
     db.exec('BEGIN IMMEDIATE');
     try {
       if (change.action === 'import') {
@@ -64,10 +65,11 @@ function openBook(directory) {
           }
         }
         order.lines[index]={...next,version:line.version+1};
+        savedLine=order.lines[index];
         update.run(JSON.stringify(order),order.id);
       }
       db.exec('COMMIT');
-      return {saved:true};
+      return savedLine ? {saved:true,line:savedLine} : {saved:true};
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;

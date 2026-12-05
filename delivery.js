@@ -1,10 +1,11 @@
 const Delivery = (() => {
   const t = (zh,en)=>I18n.t(zh,en);
   const uploaded = new Set();
-  async function request(day,change) {
+  async function request(day,change,snapshot) {
     const access = await ShopAccess.ready;
     if (!access) throw Error(t('请重新打开单簿。','Reopen the order book.'));
     const headers = {'Content-Type':'application/json','X-Shop-Book':access.cloud ? 'cloud' : 'local'};
+    if (snapshot) headers['X-Shop-Snapshot']=snapshot;
     const url = '/api/orders?day=' + encodeURIComponent(day);
     let payload = change;
     for (;;) {
@@ -29,8 +30,17 @@ const Delivery = (() => {
         t('未保存，请核对数量和价格。','Could not save. Check the amount and price.'));
     }
   }
-  async function read(day) {
+  let previousText,previousDigest;
+  async function read(day,known='') {
     const access = await ShopAccess.ready;
+    if (access?.cloud && known && globalThis.crypto?.subtle) {
+      if (known!==previousText) {
+        previousText=known;
+        previousDigest=crypto.subtle.digest('SHA-256',new TextEncoder().encode(known))
+          .then(bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join(''));
+      }
+      return request(day,null,await previousDigest);
+    }
     if (!access || access.cloud) return request(day);
     for (const order of Ledger.readOrders(localStorage)) {
       if (uploaded.has(order.id)) continue;
@@ -69,7 +79,7 @@ const Delivery = (() => {
     return request(order.date,{orderId:order.id,lineId:line.id,version:line.version,taskVersion:line.taskVersion,
       action:type,picked,requestId:crypto.randomUUID()});
   }
-  function edit(order,line,refresh,access) {
+  function edit(order,line,refresh,access,pickSaved) {
     if (!line.picked || line.unavailable || order.finalizedDocumentId) return;
     const box=dialog(order.restaurant+' · '+I18n.product(line));
     box.append(el('p',t('订购 ','Ordered ')+line.quantity+' '+I18n.unit(line.unit)));
@@ -101,14 +111,17 @@ const Delivery = (() => {
     async function save(type) {
       box.inert=true;
       try {
+        if (pickSaved && !await pickSaved) {
+          throw Error(t('拿货未确认，请返回核对后重试。','Pick not confirmed. Go back, check the item and retry.'));
+        }
         const change={orderId:order.id,lineId:line.id,version:line.version,taskVersion:line.taskVersion,action:type,
           quantity:quantity.value.trim(),unit:units.value,price:price.value.trim()};
         const fingerprint=JSON.stringify(change);
         if (access.cloud && previous!==fingerprint) requestId=crypto.randomUUID();
         previous=fingerprint;
-        await request(order.date,{...change,requestId});
+        const saved=await request(order.date,{...change,requestId});
         box.close();
-        refresh();
+        refresh(saved.line);
       } catch (cause) { error.textContent=cause.message; }
       finally { box.inert=false; }
     }

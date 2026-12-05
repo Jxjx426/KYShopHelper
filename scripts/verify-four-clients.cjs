@@ -91,7 +91,10 @@ async function start(db,servers) {
     if (/^(KYSHOP_|SUPABASE_|DATABASE_URL|GEMINI_|SHOP_)/.test(key)) delete process.env[key];
   }
   process.env.SUPABASE_URL='https://synthetic.invalid';
-  const adapter={transaction:work=>db.transaction(tx=>work({
+  const reads=require('../legacy-read.cjs');
+  const adapter={readDay:(day,key)=>reads.listOrders(db.query.bind(db),day,key),
+    readUser:key=>reads.sessionUser(db.query.bind(db),key),
+    transaction:work=>db.transaction(tx=>work({
     backend:'memory',query:(sql,args)=>tx.query(sql,args)
   }))};
   require('../legacy-cloud.cjs').openLegacy=()=>adapter;
@@ -159,18 +162,79 @@ async function verify(browser,base,db) {
   }));
   if (netlify) console.log('PASS All four accounts signed in on one Netlify handler and loaded their roles on another.');
   const [owner,staff]=pages;
+  assert.deepEqual(await owner.evaluate(async day=>(await fetch('/api/orders?day='+day)).json(),day),[]);
   const saved=await post(owner,'/api/orders',{action:'import',order:{
     id:randomUUID(),restaurant:'Test cafe',restaurantId:'r',date:day,lines
   }});
   assert.equal(saved.status,200,JSON.stringify(saved));
   await Promise.all(pages.map(page=>row(page,3).waitFor()));
   const before=await getOrder(owner);
+  const sizes=await owner.evaluate(async day=>{
+    const path='/api/orders?day='+day;
+    const full=await (await fetch(path)).text();
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(full));
+    const hex=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+    const unchanged=await (await fetch(path,{headers:{'X-Shop-Snapshot':hex}})).text();
+    return [new TextEncoder().encode(full).length,unchanged];
+  },day);
+  assert.equal(sizes[1],'null');
+  console.log('PASS unchanged poll body',sizes[0],'to 4 bytes');
   const stale=mutation(before,before.lines[0],'pick');
   const premature=await post(staff,'/api/orders',{...mutation(before,before.lines[0],'deliver'),quantity:'1',unit:'kg',price:'2.00'});
   assert.ok([400,409,422].includes(premature.status),'Unpicked item must reject actual quantities');
   for(const page of pages) assert.equal(await button(row(page,0),'Enter actual').count(),0);
+  // Simulate a failed write and a slow poll. The same focused checkbox must
+  // survive both the rollback and the next successful save, including peer sync.
+  const check=row(owner,0).getByRole('checkbox');
+  await owner.setViewportSize({width:390,height:410});
+  await check.evaluate(node=>{
+    node.scrollIntoView({block:'center'});
+    window.originalCheck=node;
+    window.pickScroll=window.scrollY;
+  });
+  const failed=Promise.withResolvers();
+  const staleRead=Promise.withResolvers();
+  const releaseRead=Promise.withResolvers();
+  const pattern='**/api/orders?day=*';
+  let rejectNext=true,holdNext=false;
+  await owner.route(pattern,async route=>{
+    if (route.request().method()==='POST' && rejectNext) {
+      rejectNext=false;
+      await failed.promise;
+      return route.fulfill({status:409,json:{code:'conflict',message:'Order changed'}});
+    }
+    if (route.request().method()==='GET' && holdNext) {
+      holdNext=false;
+      const response=await route.fetch();
+      staleRead.resolve();
+      await releaseRead.promise;
+      return route.fulfill({response});
+    }
+    return route.continue();
+  });
+  await check.click();
+  assert.equal(await check.isChecked(),true);
+  assert.equal(await button(row(owner,0),'Enter actual').count(),1);
+  await button(row(owner,0),'Enter actual').click();
+  await owner.locator('dialog[open] input').first().fill('1.1');
+  await button(owner,'Back').click();
+  failed.resolve();
+  await row(owner,0).getByText('Order changed').waitFor();
+  assert.equal(await check.isChecked(),false);
+  holdNext=true;
+  await Promise.race([staleRead.promise,new Promise((_,reject)=>{
+    const timer=setTimeout(()=>reject(Error('No polling request')),15000);
+    timer.unref();
+  })]);
   await Promise.all(pages.map((page,i)=>row(page,i).getByRole('checkbox').click()));
+  await owner.waitForFunction(()=>window.originalCheck.closest('.delivery-row').getAttribute('aria-busy')==='false');
+  releaseRead.resolve();
   await Promise.all(pages.flatMap(page=>names.map((_,i)=>button(row(page,i),'Enter actual').waitFor())));
+  assert.deepEqual(await check.evaluate(node=>[node===window.originalCheck,node===document.activeElement,
+    window.scrollY===window.pickScroll,node.checked]),[true,true,true,true]);
+  await owner.unroute(pattern);
+  await owner.setViewportSize({width:390,height:844});
+  console.log('PASS Immediate feedback, rollback and delayed peer sync preserve the checkbox, focus and scroll.');
   const picked=await getOrder(staff);
   assert.ok(picked.lines.every(line=>line.picked && !line.actual));
   assert.equal((await post(staff,'/api/orders',{...stale,picked:false})).status,409);

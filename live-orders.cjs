@@ -130,60 +130,129 @@ async function importOrder(tx, actor, order, change) {
   return {saved:true,id:orderId};
 }
 
-async function pick(tx, user, change) {
-  const item = (await tx.query(`
-    SELECT i.*,o.restaurant_id,t.version AS task_version,t.state AS task_state FROM order_items i
-    JOIN orders o ON o.id=i.order_id JOIN picking_tasks t ON t.order_item_id=i.id
-    WHERE i.id=$1 AND o.id=$2 AND o.deleted_at IS NULL AND o.finalized_document_id IS NULL`,
-    [change.lineId,change.orderId])).rows[0];
-  check(item && item.version === change.version && item.task_version === change.taskVersion,
-    '订单已修改、删除或定稿，请刷新核对。',409,'conflict');
-  let state;
-  if (change.action === 'deliver') {
+function replay(prior,user,fingerprint) {
+  check(prior.actor_id===user.id && prior.payload_hash===fingerprint,
+    '此操作已提交，请回单簿核对。',409,'conflict');
+  return prior.response;
+}
+
+function checkCurrent(item) {
+  check(item,'订单已修改、删除或定稿，请刷新核对。',409,'conflict');
+}
+
+// The caller holds the shop advisory lock. A matching receipt takes precedence
+// even if the item has since changed. Only an accepted task update can start
+// the order, write the audit event or issue a new receipt.
+async function toggle(tx,user,change,key,fingerprint) {
+  const {orderId,lineId,version,taskVersion,picked}=change;
+  check(typeof picked==='boolean','请先取消缺货并核对配货状态。');
+  checkCurrent(Number.isInteger(version) && Number.isInteger(taskVersion));
+  const {rows}=await tx.query(`
+    WITH prior AS (
+      SELECT actor_id,payload_hash,response FROM operation_requests WHERE key=$1
+    ), current_item AS (
+      SELECT i.id,i.unavailable,i.actual_confirmed FROM order_items i
+      JOIN orders o ON o.id=i.order_id JOIN picking_tasks t ON t.order_item_id=i.id
+      WHERE i.id=$4 AND o.id=$5 AND o.deleted_at IS NULL AND o.finalized_document_id IS NULL
+        AND i.version=$6 AND t.version=$7 AND NOT EXISTS (SELECT 1 FROM prior)
+    ), changed AS (
+      UPDATE picking_tasks t SET state=CASE WHEN $8 THEN 'picked' ELSE 'pending' END,
+        completed_by=CASE WHEN $8 THEN $2::text ELSE NULL END,version=t.version+1,updated_at=now()
+      FROM current_item i WHERE t.order_item_id=i.id AND t.version=$7
+        AND NOT i.unavailable AND ($8 OR NOT i.actual_confirmed)
+      RETURNING t.version
+    ), started AS (
+      UPDATE orders SET picking_started_at=now(),version=version+1
+      WHERE id=$5 AND picking_started_at IS NULL AND $8 AND EXISTS (SELECT 1 FROM changed)
+    ), logged AS (
+      INSERT INTO change_records(id,actor_id,action,entity_id,details)
+      SELECT $9,$2,'setPicking',$4,jsonb_build_object('picked',$8::boolean) FROM changed
+    ), issued AS (
+      INSERT INTO operation_requests(key,actor_id,payload_hash,response)
+      SELECT $1,$2,$3,jsonb_build_object('saved',true,'id',$5::text,'line',
+        jsonb_build_object('id',$4::text,'picked',$8::boolean,'unavailable',false,
+          'version',$6::int,'taskVersion',version)) FROM changed
+      RETURNING response
+    )
+    SELECT (SELECT row_to_json(prior) FROM prior) AS prior,
+      (SELECT row_to_json(current_item) FROM current_item) AS item,
+      (SELECT response FROM issued) AS saved`,
+    [key,user.id,fingerprint,lineId,orderId,version,taskVersion,picked,randomUUID()]);
+  const {prior,item,saved}=rows[0];
+  if (prior) return replay(prior,user,fingerprint);
+  checkCurrent(item);
+  check(!item.unavailable,'请先取消缺货并核对配货状态。');
+  check(picked || !item.actual_confirmed,'请先确认清除实供。',409,'reset_required');
+  checkCurrent(saved);
+  return saved;
+}
+
+// Actual quantities require decimal arithmetic and confirmation in JS. Read
+// the receipt, current item, price and thresholds once, then persist together.
+async function supply(tx,user,change,key,fingerprint) {
+  const {rows}=await tx.query(`
+    SELECT (SELECT row_to_json(r) FROM operation_requests r WHERE r.key=$1) AS prior,
+      i.id,i.order_id,i.version,i.unavailable,i.ordered_quantity,i.ordered_unit,
+      i.billing_unit,i.price_snapshot,t.version AS task_version,t.state AS task_state,
+      s.small_weight_percent,s.large_weight_percent,coalesce(rp.amount,p.amount)::text AS current_price
+    FROM (SELECT 1) seed
+    LEFT JOIN orders o ON o.id=$3 AND o.deleted_at IS NULL AND o.finalized_document_id IS NULL
+    LEFT JOIN order_items i ON i.id=$2 AND i.order_id=o.id
+    LEFT JOIN picking_tasks t ON t.order_item_id=i.id
+    LEFT JOIN shop s ON s.id=1
+    LEFT JOIN restaurant_prices rp ON rp.restaurant_id=o.restaurant_id AND rp.product_id=i.product_id AND rp.billing_unit=i.billing_unit
+    LEFT JOIN prices p ON p.product_id=i.product_id AND p.billing_unit=i.billing_unit`,
+    [key,change.lineId,change.orderId]);
+  const item=rows[0];
+  if (item?.prior) return replay(item.prior,user,fingerprint);
+  checkCurrent(item?.id && item.task_state && item.version===change.version && item.task_version===change.taskVersion);
+  const audit=[];
+  const log=(action,details)=>audit.push({id:randomUUID(),action,details});
+  let actual=null,warning=null;
+  const unavailable=change.action==='missing';
+  if (change.action==='deliver') {
     check(!item.unavailable,'请先取消缺货。');
     check(item.task_state==='picked','请先勾选已拿货。',409,'pick_required');
-    let actual;
     try {
-      actual = deliver({billingUnit:item.billing_unit},change).actual;
-      actual.quantity = quantity(change.quantity,change.unit);
+      actual=deliver({billingUnit:item.billing_unit},change).actual;
+      actual.quantity=quantity(change.quantity,change.unit);
     } catch { throw Object.assign(Error('请核对实供数量、单位和价格。'),{statusCode:400,code:'invalid_amount'}); }
-    if (actual.price !== item.price_snapshot) {
+    if (actual.price!==item.price_snapshot) {
       check(['owner','admin'].includes(user.role),'请由店主或管理员更新订单价格。',403,'forbidden');
-      const rule = (await tx.query(`
-        SELECT coalesce(
-          (SELECT amount FROM restaurant_prices WHERE restaurant_id=$1 AND product_id=$2 AND billing_unit=$3),
-          (SELECT amount FROM prices WHERE product_id=$2 AND billing_unit=$3)
-        )::text AS price`,[item.restaurant_id,item.product_id,item.billing_unit])).rows[0];
-      check(rule.price === actual.price,'请使用订单原价或当前目录价格。',409,'price_changed');
-      await record(tx,user.id,'refreshPrice',item.id,{from:item.price_snapshot,to:actual.price});
+      check(item.current_price===actual.price,'请使用订单原价或当前目录价格。',409,'price_changed');
+      log('refreshPrice',{from:item.price_snapshot,to:actual.price});
     }
-    const settings = (await tx.query('SELECT small_weight_percent,large_weight_percent FROM shop WHERE id=1')).rows[0];
-    const warning = confirmSupply(item,actual,settings,change);
-    await tx.query(`UPDATE order_items SET actual_quantity=$1,actual_unit=$2,actual_confirmed=true,
-      amount=$3,discrepancy_ack=$4,price_snapshot=$5,version=version+1,updated_at=now() WHERE id=$6`,
-      [actual.quantity,actual.unit,actual.amount,warning,actual.price,item.id]);
-    await record(tx,user.id,'saveActual',item.id,{actual:actual.quantity,unit:actual.unit,amount:actual.amount});
-    state = 'picked';
-  } else if (change.action === 'pick') {
-    check(!item.unavailable && typeof change.picked === 'boolean','请先取消缺货并核对配货状态。');
-    check(change.picked || !item.actual_confirmed,'请先确认清除实供。',409,'reset_required');
-    state = change.picked ? 'picked' : 'pending';
+    warning=confirmSupply(item,actual,item,change);
+    log('saveActual',{actual:actual.quantity,unit:actual.unit,amount:actual.amount});
+    log('setPicking',{picked:true});
   } else {
-    check(['missing','reset'].includes(change.action),'无效的配货操作。');
-    const unavailable = change.action === 'missing';
-    await tx.query(`UPDATE order_items SET unavailable=$1,actual_quantity=NULL,actual_unit=NULL,
-      actual_confirmed=false,discrepancy_ack=NULL,amount=$2,version=version+1,updated_at=now() WHERE id=$3`,
-      [unavailable,unavailable?'0.00':null,item.id]);
-    await record(tx,user.id,'setUnavailable',item.id,{unavailable});
-    state = unavailable ? 'unavailable' : 'pending';
+    check(unavailable || change.action==='reset','无效的配货操作。');
+    log('setUnavailable',{unavailable});
   }
-  await tx.query(`UPDATE picking_tasks SET state=$1,completed_by=$2,version=version+1,updated_at=now()
-    WHERE order_item_id=$3`,[state,state==='pending'?null:user.id,item.id]);
-  if (state !== 'pending') {
-    await tx.query('UPDATE orders SET picking_started_at=now(),version=version+1 WHERE id=$1 AND picking_started_at IS NULL',[item.order_id]);
-  }
-  if (change.action === 'pick' || change.action === 'deliver') await record(tx,user.id,'setPicking',item.id,{picked:state==='picked'});
-  return {saved:true,id:item.order_id};
+  const state=actual?'picked':unavailable?'unavailable':'pending';
+  const line={id:item.id,picked:state!=='pending',unavailable,version:item.version+1,taskVersion:item.task_version+1,actual};
+  if (actual) line.priceSnapshot=actual.price;
+  const response={saved:true,id:item.order_id,line};
+  await tx.query(`
+    WITH item AS (
+      UPDATE order_items SET actual_quantity=$1,actual_unit=$2,amount=$3,discrepancy_ack=$4,
+        price_snapshot=$5,unavailable=$6,actual_confirmed=$7,version=version+1,updated_at=now()
+      WHERE id=$8
+    ), task AS (
+      UPDATE picking_tasks SET state=$9,completed_by=CASE WHEN $9='pending' THEN NULL ELSE $10::text END,
+        version=version+1,updated_at=now() WHERE order_item_id=$8
+    ), started AS (
+      UPDATE orders SET picking_started_at=now(),version=version+1
+      WHERE id=$11 AND picking_started_at IS NULL AND $9<>'pending'
+    ), logged AS (
+      INSERT INTO change_records(id,actor_id,action,entity_id,details)
+      SELECT id,$10,action,$8,details FROM jsonb_to_recordset($12::jsonb) AS e(id text,action text,details jsonb)
+    )
+    INSERT INTO operation_requests(key,actor_id,payload_hash,response) VALUES($13,$10,$14,$15)`,
+    [actual?.quantity ?? null,actual?.unit ?? null,actual?.amount ?? (unavailable?'0.00':null),warning,
+      actual?.price ?? item.price_snapshot,unavailable,Boolean(actual),item.id,state,user.id,item.order_id,
+      JSON.stringify(audit),key,fingerprint,JSON.stringify(response)]);
+  return response;
 }
 
 async function writeOrder(tx,user,change) {
@@ -199,12 +268,11 @@ async function writeOrder(tx,user,change) {
     taskVersion:change.taskVersion, picked:change.picked, quantity:change.quantity, unit:change.unit, price:change.price
   };
   const fingerprint = hash(JSON.stringify(payload));
+  if (!importing) return change.action==='pick' ? toggle(tx,user,change,requestKey,fingerprint) :
+    supply(tx,user,change,requestKey,fingerprint);
   const prior = (await tx.query('SELECT actor_id,payload_hash,response FROM operation_requests WHERE key=$1',[requestKey])).rows[0];
-  if (prior) {
-    check(prior.actor_id === user.id && prior.payload_hash === fingerprint,'此操作已提交，请回单簿核对。',409,'conflict');
-    return prior.response;
-  }
-  const response = importing ? await importOrder(tx,user.id,payload,change) : await pick(tx,user,change);
+  if (prior) return replay(prior,user,fingerprint);
+  const response = await importOrder(tx,user.id,payload,change);
   await tx.query('INSERT INTO operation_requests(key,actor_id,payload_hash,response) VALUES($1,$2,$3,$4)',
     [requestKey,user.id,fingerprint,JSON.stringify(response)]);
   return response;

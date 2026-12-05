@@ -10,10 +10,13 @@
   <link rel="stylesheet" href="settings.css">
   <link rel="stylesheet" href="text-intake.css">
   <link rel="stylesheet" href="scan-intake.css">
+  <link rel="stylesheet" href="paper-dates.css">
   <script defer src="i18n-errors.js"></script>
   <script defer src="i18n.js"></script>
   <script defer src="ledger.js"></script>
   <script defer src="order-catalog.js"></script>
+  <script defer src="paper-dates.js"></script>
+  <script defer src="product-search.js"></script>
   <script defer src="text-order.js"></script>
   <script defer src="text-intake.js"></script>
   <script defer src="image-size.js"></script>
@@ -31,7 +34,7 @@
     <header class="masthead">
       <span class="brand"><i class="book-mark" aria-hidden="true"></i><span id="brand-label">鲜配助手</span></span>
       <div class="book-tools">
-        <input id="day" type="date" aria-label="送货日期" required>
+        <button id="day" type="button" class="date-trigger" aria-haspopup="dialog"></button>
         <button type="button" data-nav="settings" class="settings-link">设置</button>
         <button type="button" id="language" class="language-switch" lang="en" aria-label="Switch to English">EN</button>
       </div>

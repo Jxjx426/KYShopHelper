@@ -55,14 +55,23 @@ function createLiveApi(db,shopId,scanner) {
     if (!token) throw problem(401,'请登录');
     let actor;
     const day=new URL(req.url,'http://localhost').searchParams.get('day');
+    if (!post && path==='/api/role') {
+      const user=await db.readUser(key);
+      const manage=user.role!=='staff';
+      return {id:user.id,name:user.name,role:user.role,shopId,cloud:true,
+        canImport:manage || user.can_import,canFinalize:manage || user.can_finalize};
+    }
+    if (!post && path==='/api/orders' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      const orders=await db.readDay(day,key);
+      const known=req.headers['x-shop-snapshot'];
+      return known && known===digest(JSON.stringify(orders)) ? null : orders;
+    }
     const result=await db.transaction(async tx=>{
-      const user=(await tx.query("SELECT u.id,u.name,u.role,u.can_import,u.can_finalize FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND u.role IN ('owner','admin','staff')",[key])).rows[0];
-      if (!user) throw problem(401,'请重新登录');
+      const user=await legacy.sessionUser(tx.query,key);
       actor=user.id;
       const manage=user.role!=='staff';
       const canImport=manage || user.can_import;
       if (!post) {
-        if (path==='/api/role') return {id:user.id,name:user.name,role:user.role,shopId,cloud:true,canImport,canFinalize:manage || user.can_finalize};
         if (path==='/api/catalog') return legacy.readCatalog(tx.query);
         if (path==='/api/history') return legacy.history(tx.query);
         if (path==='/api/note-index') return (await tx.query(`
@@ -103,7 +112,6 @@ function createLiveApi(db,shopId,scanner) {
           }
           return notes.hydrateDrafts(tx,sources,lang);
         }
-        if (path==='/api/orders' && /^\d{4}-\d{2}-\d{2}$/.test(day)) return legacy.listOrders(tx.query,day);
       } else {
         if (req.headers['x-shop-user']!==user.id) throw problem(409,'登录账号已改变，请刷新。');
         if (path==='/api/finalize' && (manage || user.can_finalize)) return require('./finalize.cjs').finalize(tx,user,body);

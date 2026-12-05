@@ -15,10 +15,14 @@ function openLegacy() {
   async function transaction(work,write=false) {
     const client = await pool.connect();
     try {
-      await client.query(write ? 'BEGIN' : 'BEGIN READ ONLY');
-      await client.query("SET LOCAL search_path TO shop_private,pg_catalog; SET LOCAL statement_timeout='20s'; SET LOCAL lock_timeout='10s'");
-      // Same transaction lock as ShopHelper d62d3ed postgres.server.ts.
-      if (write) await client.query('SELECT pg_advisory_xact_lock(719307244)');
+      // Only fixed SQL goes into the setup batch. Take the original shop lock
+      // before any version checks, without three separate network round trips.
+      await client.query([
+        write ? 'BEGIN' : 'BEGIN READ ONLY',
+        'SET LOCAL search_path TO shop_private,pg_catalog',
+        "SET LOCAL statement_timeout='20s'", "SET LOCAL lock_timeout='10s'",
+        ...(write ? ['SELECT pg_advisory_xact_lock(719307244)'] : [])
+      ].join('; '));
       const query=async (sql,params)=>{
         const result=await client.query(sql,params);
         return {rows:result.rows,affectedRows:result.rowCount || 0};
@@ -33,6 +37,10 @@ function openLegacy() {
       throw error;
     }
   }
-  return {transaction,close:()=>pool.end()};
+  // Only the two fixed, authenticated SELECTs use the single-statement path.
+  // Other operations keep their original transaction boundaries.
+  const readDay=(day,key)=>legacy.listOrders(pool.query.bind(pool),day,key ?? null);
+  const readUser=key=>legacy.sessionUser(pool.query.bind(pool),key);
+  return {transaction,readDay,readUser,close:()=>pool.end()};
 }
 module.exports={openLegacy};
