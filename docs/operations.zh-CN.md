@@ -6,7 +6,9 @@
 
 ## 更新评委演示站
 
-安装依赖后运行 `node scripts/build-demo.cjs <空目录>`，只把该目录发布到独立静态站 **kyshophelper-demo**。演示站无需密钥，请保持它与正式站的域名、函数和环境变量分开。第一次预览 PDF 时会加载字体。
+运行 `npm ci` 后，用 `node scripts/stage-demo.cjs <仓库外的新目录>` 准备独立部署。进入该目录运行 `npm ci --ignore-scripts` 和 `netlify deploy --site kyshophelper-demo --no-build`。核对预览后加 `--prod` 发布。只发布公开页面和演示识别函数，不复制正式站配置。
+
+本机 OCR 使用 Tesseract.js 和中英文字库，无需密钥。若要启用 Gemini，请用独立且未启用计费的 Google 项目，只在演示站服务端设置密钥 `DEMO_GEMINI_API_KEY` 和 `DEMO_GEMINI_FREE_TIER_CONFIRMED=true` 后重新部署。接口只在 Netlify Blobs 保存限额标记，不保存图片和识别结果。全站每分钟最多 3 次，每天 20 次，每个来源每天 6 次，按美国太平洋时间换日。
 
 安装 Chrome 和 Playwright 后，运行 `node scripts/verify-demo.cjs https://kyshophelper-demo.netlify.app/`，用全新浏览器会话检查免登录访问、配货、差异提醒、送货单及重置。运行 `node scripts/capture-delivery.cjs` 可用模拟订单重新生成首页截图和样单。
 

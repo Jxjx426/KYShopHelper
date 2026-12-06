@@ -6,7 +6,11 @@ Run commands at the repository root with Node.js 24. The [public demo](https://k
 
 ## Publish the judge demo
 
-Run `node scripts/build-demo.cjs <empty-directory>` after installing dependencies. Publish only that directory to the separate **kyshophelper-demo** static site. Keep the shop's functions, environment and domain separate. The demo needs no secrets. The first PDF preview loads the bundled font on demand.
+After `npm ci`, run `node scripts/stage-demo.cjs <fresh-directory-outside-repo>`. In that directory run `npm ci --ignore-scripts`, then `netlify deploy --site kyshophelper-demo --no-build`. Check the preview and repeat with `--prod`. The staged configuration publishes only `public/` and the isolated scan function. Never deploy the shop configuration to this site.
+
+On-device OCR needs no key. The demo serves [Tesseract.js](https://github.com/naptha/tesseract.js) and its [English and Simplified Chinese models](https://github.com/naptha/tessdata) locally. For a static-only build use `node scripts/build-demo.cjs <empty-directory>`.
+
+For optional Gemini, use a **separate unbilled Google project**. Set `DEMO_GEMINI_API_KEY` as a server secret and `DEMO_GEMINI_FREE_TIER_CONFIRMED=true` on the demo site and redeploy. Never copy the shop environment. GET `/api/scan` reports configuration only. Test a fictional order with consent to verify the provider. Netlify Blobs holds quota markers, including a daily keyed client identifier. Limits are three attempts per minute, twenty per Pacific day and six per client per Pacific day. The function does not store images or results.
 
 With Chrome and Playwright installed, run `node scripts/verify-demo.cjs https://kyshophelper-demo.netlify.app/` to check anonymous access, picking, warnings, PDFs and reset in a fresh browser. Use `node scripts/capture-delivery.cjs` to regenerate the README samples from fictional orders.
 

@@ -2,7 +2,7 @@
 
 [English overview](../README.md) · [中文首页](../README.zh-CN.md) · [Official brief](https://hackathon.ilmu.ai/competitions/2)
 
-The listed deadline is **8 December 2026, noon in Malaysia**. Verify the portal and the organizer’s guidance on pre-existing code before submitting. Keep the project history and reuse disclosure visible.
+Submit by **8 December 2026, 11:59 am in Malaysia**. Verify the portal and the organizer’s guidance on pre-existing code before submitting. Keep the project history and reuse disclosure visible.
 
 | Submission item | What to provide |
 | --- | --- |
@@ -12,7 +12,7 @@ The listed deadline is **8 December 2026, noon in Malaysia**. Verify the portal 
 | Evidence of use | With permission, include a photo, screenshot or short quote from the person who used this edition. Identify the task and date. Redact names, customer details, prices and phone numbers as needed. |
 | Two-minute video | Record the working app. Add the video link to the submission and both READMEs when available. Check that judges can play it without requesting access. |
 
-The demo covers picking, quantity warnings and PDF previews. For a numbered example, open the [English](samples/delivery.pdf) or [Chinese](samples/delivery-zh.pdf) sample. Record cross-device sync, AI or official numbering separately using an isolated test ledger if you show those features.
+Try [photo recognition](https://kyshophelper-demo.netlify.app/?lang=en#scan). Select **Load sample photo → Read on this device** to run OCR, check the rows and confirm the order. The prepared sample skips OCR. Only describe Gemini as live if you have verified a cloud scan. Record shop-only features such as cross-device sync and official numbering using an isolated test ledger.
 
 ## Suggested recording
 
@@ -27,7 +27,7 @@ The demo covers picking, quantity warnings and PDF previews. For a numbered exam
 
 ## 中文提交提醒
 
-官网列出的截止时间是**马来西亚时间 2026 年 12 月 8 日中午 12 点**。提交[免登录演示网址](https://kyshophelper-demo.netlify.app/?lang=en)，无需提供店员账号。评委可以在浏览器里重置样本。若要展示多人同步、AI 识别或正式编号，请另用隔离测试账本录制。交件前确认评委能访问演示站、GitHub 上 12 月 1–7 日的实际提交记录和两分钟演示视频。保留旧版来源说明，并向主办方确认允许复用的范围。
+请在**马来西亚时间 2026 年 12 月 8 日上午 11:59** 前提交。提交[免登录演示网址](https://kyshophelper-demo.netlify.app/?lang=en)，无需提供店员账号。评委可以在浏览器里重置样本。评委可在「试试图片识别」载入样图并选择「在此设备识别」。本机 OCR 和 Gemini 云端识别请分别说明。多人同步和正式编号请用隔离测试账本录制。交件前确认评委能访问演示站、GitHub 上 12 月 1–7 日的实际提交记录和两分钟演示视频。保留旧版来源说明，并向主办方确认允许复用的范围。
 
 受益人一句话示例
 

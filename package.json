@@ -10,11 +10,16 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@netlify/blobs": "11.1.12",
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "decimal.js": "10.6.0",
+    "jpeg-js": "0.4.4",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "pdfkit": "0.20.2",
     "pg": "8.23.1",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "tesseract.js": "7.0.0"
   }
 }

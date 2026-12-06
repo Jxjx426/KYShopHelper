@@ -533,7 +533,6 @@
     if (!access) return;
     const currentRender = ++renderNumber;
     const {section, date, id} = locationState();
-    if (access.demo && section === 'scan') return go('text', date);
     if ((section === 'settings' && access.role === 'staff') || (!canImport && ['new','text','scan'].includes(section))) {
       go('orders',date);
       return;
@@ -588,7 +587,6 @@
         modes.setAttribute('role', 'group');
         I18n.bind(modes, 'aria-label', '录单方式', 'Order entry method');
         for (const [mode, label] of [['text', msg('粘贴文字', 'Paste text')], ['scan', msg('截图', 'Photo')], ['new', msg('手动填写', 'Enter manually')]]) {
-          if (access.demo && mode === 'scan') continue;
           const tab = button(label, 'quiet', () => go(mode, date));
           tab.setAttribute('aria-pressed', String(mode === section));
           modes.append(tab);
@@ -601,7 +599,8 @@
         const initialText = section === 'scan' ? scanTransfer : undefined;
         scanTransfer = undefined;
         await controller.open(panel, { date, catalog, initialText, scope, onCancel: () => go('orders', date),
-          onScan: access.demo ? undefined : transfer => { scanTransfer = transfer; go('scan',date); },
+          demo: access.demo ? window.DemoScan : undefined,
+          onScan: transfer => { scanTransfer = transfer; go('scan',date); },
           onSave: async (draft, importId) => {
             const linked = OrderCatalog.link(draft, catalog);
             if (access.cloud) {

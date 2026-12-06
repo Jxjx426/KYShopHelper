@@ -26,7 +26,9 @@ ShopHelper gives the family one list arranged by **where the food is kept**. Som
 2. Enter **1.6 kg** against the **2 kg** order. Confirm the 20% shortfall. At RM 5.00/kg, the restaurant pays **RM 8.00** for the cucumbers.
 3. Open **Delivery notes**, choose Kopi Corner and preview the PDF in English or Chinese. Select yesterday as well to combine both days.
 
-The shop edition also supports photo and AI-assisted intake, shared picking across devices and numbered originals. These features are disabled in the public demo.
+**Try photo recognition.** Open **New order → Photo → Load sample photo → Read on this device**, or select a restaurant and upload a fictional order. The browser reads printed English and Simplified Chinese with [Tesseract.js](https://github.com/naptha/tesseract.js). Check the extracted rows before confirming. The separate prepared sample skips recognition.
+
+When enabled, Gemini is an optional cloud scan with a limited quota. It requires consent. Use fictional data only. Shared picking across devices and official numbering remain in the shop edition.
 
 ## What the restaurant receives
 

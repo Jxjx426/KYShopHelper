@@ -21,22 +21,22 @@ function positiveLimit(value, fallback, maximum) {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? Math.min(n, maximum) : fallback;
 }
-function extractionConfig() {
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
-  const key = process.env.GEMINI_API_KEY?.trim();
+function extractionConfig(env = process.env) {
+  const model = env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
+  const key = env.GEMINI_API_KEY?.trim();
   const reason = !key
     ? "尚未配置服务端 GEMINI_API_KEY，可直接手动审核"
     : !allowedFreeModels.has(model)
       ? "当前模型未经过免费层核实，AI 识别已停用"
-      : process.env.GEMINI_FREE_TIER_CONFIRMED !== "true"
+      : env.GEMINI_FREE_TIER_CONFIRMED !== "true"
         ? "请先确认项目未启用 billing，并在服务端设置 GEMINI_FREE_TIER_CONFIRMED=true"
         : "";
   return {
     enabled: !reason,
     model,
     reason,
-    maxRpm: positiveLimit(process.env.GEMINI_MAX_RPM, 3, 10),
-    maxRpd: positiveLimit(process.env.GEMINI_MAX_RPD, 20, 100),
+    maxRpm: positiveLimit(env.GEMINI_MAX_RPM, 3, 10),
+    maxRpd: positiveLimit(env.GEMINI_MAX_RPD, 20, 100),
   };
 }
 class ExtractionFailure extends Error {
@@ -60,9 +60,11 @@ IMAGES: extract the ORDERED ITEMS, not the entire printed product catalog. On a 
 - If the entire visible form is clearly unfilled, return one quantityStatus="blank", uncertain=false entry using its literal heading or one product label. If the form is unreadable, retain uncertain placeholder entries instead of claiming it is unfilled.`;
 class GeminiExtractionProvider {
   transport;
+  #env;
   name = "gemini";
-  constructor(transport = fetch) {
+  constructor(transport = fetch, env = process.env) {
     this.transport = transport;
+    this.#env = env;
   }
   async extract(input) {
     if (
@@ -76,7 +78,7 @@ class GeminiExtractionProvider {
         "内容超过识别限制，请拆分或手动审核。草稿已保留。",
         "input_limit",
       );
-    const config = extractionConfig();
+    const config = extractionConfig(this.#env);
     if (!config.enabled)
       throw new ExtractionFailure(config.reason, "configuration");
     const parts =
@@ -114,7 +116,7 @@ class GeminiExtractionProvider {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-goog-api-key": process.env.GEMINI_API_KEY.trim(),
+            "x-goog-api-key": this.#env.GEMINI_API_KEY.trim(),
           },
           body: JSON.stringify({
             systemInstruction: {
@@ -247,8 +249,8 @@ function selectedText(lines) {
   return text;
 }
 
-async function requestExtraction(input) {
-  const provider = new GeminiExtractionProvider(input.fetchImpl);
+async function requestExtraction(input, env = process.env) {
+  const provider = new GeminiExtractionProvider(input.fetchImpl, env);
   if (input.sourceType === "text")
     return provider.extract({
       kind: "text",

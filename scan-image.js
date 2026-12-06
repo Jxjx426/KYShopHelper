@@ -165,5 +165,14 @@
     draw();
     return box;
   }
-  globalThis.ScanImage = {read, write, encoded, decode, prepare, editor};
+  async function clearImages() {
+    const db = await imageStore();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('images', 'readwrite');
+      tx.objectStore('images').clear();
+      tx.oncomplete = resolve;
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  }
+  globalThis.ScanImage = {read, write, encoded, decode, prepare, editor, clearImages};
 })();

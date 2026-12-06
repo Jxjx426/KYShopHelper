@@ -135,6 +135,7 @@
         requireThat(new Set(input.lines.map(l => l.id)).size === input.lines.length);
         order.createdAt = input.createdAt || order.createdAt;
         if (typeof input.sourceText === 'string') order.sourceText = input.sourceText;
+        if (typeof input.sourceImageId === 'string') order.sourceImageId = input.sourceImageId;
         order.lines = order.lines.map((line, i) => ({...line, id: input.lines[i].id,
           picked: input.lines[i].picked === true, version: 0, actual: null, unavailable: false}));
         orders.unshift(order);

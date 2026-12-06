@@ -29,6 +29,9 @@
     return label;
   }
   const messages = {
+    ocr_failed: ['本机未能读出文字。请试用较清晰的印刷体截图，或手动加行。', 'Could not read the photo on this device. Try clearer printed text or add rows manually.'],
+    demo_disabled: ['Gemini 暂不可用。仍可在本机识别图片。', 'Gemini is unavailable. You can still read photos on this device.'],
+    demo_size: ['处理后图片超过演示版 3 MB 限制，请裁小后再试。', 'The prepared image exceeds the 3 MB demo limit. Crop it and try again.'],
     consent: ['请先同意发送给 Gemini。', 'Consent is required to send to Gemini.'],
     invalid_input: ['请检查餐馆和订单原文。', 'Check the restaurant and order source.'],
     image_invalid: ['请选择可读取的 JPG、PNG 或 WebP 截图。', 'Choose a readable JPG, PNG or WebP image.'],
@@ -76,7 +79,7 @@
       Number(row.quantity) > 0 && (unit === 'kg' || unit === 'g' || Number.isInteger(Number(row.quantity)));
   }
 
-  async function open(panel, {date, catalog, onCancel, onSave, initialText, scope = ''}) {
+  async function open(panel, {date, catalog, onCancel, onSave, initialText, scope = '', demo}) {
     const restaurants = catalog.restaurants.filter(item => item.active);
     const products = catalog.products.filter(item => item.active);
     const productById = new Map(products.map(item => [item.id, item]));
@@ -88,6 +91,14 @@
     let state, snapshot = null, original, bitmap, busy = false, errorCode = '', failedStorage = false;
     let consent = false, verified = false, mismatchChecked = false, replacing = false, force = false;
     let editorOpen = false, locked = false, saveError = '';
+    let live = demo ? 'checking' : 'ready', reading = false;
+    async function checkLive() {
+      live = 'checking';
+      render();
+      try { live = await demo.available() ? 'ready' : 'unavailable'; }
+      catch { live = 'unavailable'; }
+      render();
+    }
     const fresh = id => ({id, restaurantId: '', date, sourceType: 'image', text: '', imageKey: '', crop: null, masks: [],
       rows: [], requestId: '', warning: false, detectedRestaurant: '', attempts: 0, errorCode: '', retryAt: 0});
     try {
@@ -110,9 +121,9 @@
         return true;
       } catch { failedStorage = true; return false; }
     }
-    function localRows() {
+    function localRows(text = state.text) {
       const restaurant = restaurants.find(item => item.id === state.restaurantId);
-      return TextOrder.parse(state.text, catalog, restaurant).map(line => ({
+      return TextOrder.parse(text, catalog, restaurant).map(line => ({
         sourceLine: line.lineNumber, sourcePart: 1, sourceText: line.source, quantity: line.quantity,
         productId: OrderCatalog.lookup(products, line.name)?.id || '', unit: line.unit, status: line.status,
         included: line.status !== 'skip', edited: false
@@ -183,24 +194,79 @@
       return [...new Set(matches)];
     }
 
-    async function choose(file) {
-      if (!file || busy || locked) return;
+    async function choose(file, sample = false) {
+      if ((!file && !sample) || busy || locked) return;
       if (state.rows.length && !window.confirm(I18n.t('更换截图会清除当前核对行，继续吗？', 'Replace the screenshot and clear these review rows?'))) return;
       busy = true; render();
       let next;
       try {
+        if (sample) file = await demo.photo();
         next = await ScanImage.decode(file);
         const key = uuid();
         await ScanImage.write(key, {original: file});
         if (!shell.isConnected) return;
         const previousKey = state.imageKey;
         clearResult();
+        if (demo) {
+          state.sample = sample;
+          state.preparedRows = false;
+          state.deviceRows = false;
+          if (sample) state.restaurantId = restaurants.some(r => r.id === 'kopi') ? 'kopi' : '';
+        }
         state.sourceType = 'image'; state.text = ''; state.imageKey = key; state.crop = null; state.masks = [];
         bitmap?.close(); bitmap = next; next = null; original = file;
         editorOpen = true;
         if (persist() && previousKey) await ScanImage.write(previousKey, null).catch(() => {});
       } catch (error) { errorCode = messages[error.message] ? error.message : 'draft_store'; }
       finally { next?.close(); busy = false; render(); }
+    }
+    function reviewSample() {
+      if (!demo || !state.sample || !bitmap || state.rows.length || busy || locked) return;
+      merge(demo.rows);
+      state.detectedRestaurant = 'Kopi Corner';
+      state.preparedRows = true;
+      state.errorCode = errorCode = '';
+      consent = editorOpen = false;
+      touch(); render();
+      revealReview();
+    }
+    function revealReview() {
+      if (!demo) return;
+      const target = shell.querySelector('[role=alert]') || shell.querySelector('.demo-result, .text-order-lines');
+      target?.scrollIntoView({block: 'nearest'});
+    }
+    async function readOnDevice() {
+      if (!demo || !bitmap || busy || locked) return;
+      if (!state.restaurantId) { report('source'); return; }
+      if (state.rows.length && !window.confirm(I18n.t('重新识别会替换当前核对行，继续吗？', 'Read again and replace the current review rows?'))) return;
+      busy = reading = true;
+      consent = verified = replacing = mismatchChecked = false;
+      errorCode = saveError = '';
+      render();
+      try {
+        const image = await ScanImage.prepare(bitmap, state.crop, state.masks);
+        const text = await window.DemoOCR.read(image, percent => {
+          const progress = shell.querySelector('progress');
+          if (progress) progress.value = percent;
+        });
+        // OCR can insert spaces between Chinese characters. Match the catalog
+        // without those spaces, but keep each original reading visible for review.
+        const source = text.trim().split(/\r\n?|\n/);
+        const normalized = source.map(line => line.replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, '$1'));
+        const rows = localRows(normalized.join('\n'));
+        for (const row of rows) row.sourceText = source[row.sourceLine - 1];
+        if (!rows.length) throw Error('ocr_failed');
+        state.rows = [];
+        merge(rows);
+        const labels = new Set(normalized.map(line => line.trim().toLowerCase()));
+        state.detectedRestaurant = restaurants.find(r => [r.name, ...r.aliases].some(n => labels.has(n.toLowerCase())))?.name || '';
+        state.deviceRows = true;
+        state.preparedRows = state.warning = editorOpen = false;
+        state.errorCode = '';
+        touch();
+      } catch (error) {
+        errorCode = error.code === 'text_limit' ? 'row_limit' : messages[error.message] ? error.message : 'ocr_failed';
+      } finally { busy = reading = false; render(); revealReview(); }
     }
     function addManual() {
       if (!bitmap || state.rows.length >= 200) { report('row_limit'); return; }
@@ -226,7 +292,7 @@
       state.rows = [...incoming, ...savedRows].sort((a, b) => a.sourceLine - b.sourceLine || a.sourcePart - b.sourcePart);
     }
     async function recognize() {
-      if (busy || locked) return;
+      if (busy || locked || live !== 'ready') return;
       if (!state.restaurantId || !state.date || !(state.sourceType === 'text' ? state.text.trim() : bitmap)) { report('source'); return; }
       if (!consent) { report('consent'); return; }
       if (state.sourceType === 'image' && state.rows.some(row => row.edited) && !replacing) return;
@@ -255,6 +321,7 @@
           throw new Error(result.code || 'network');
         }
         if (!Array.isArray(result.rows)) throw new Error('invalid_output');
+        if (demo) state.deviceRows = state.preparedRows = false;
         if (state.sourceType === 'image') state.rows = [];
         merge(result.rows);
         state.detectedRestaurant = typeof result.detectedRestaurant === 'string' ? result.detectedRestaurant : '';
@@ -262,9 +329,13 @@
         consent = force = replacing = mismatchChecked = editorOpen = false;
       } catch (error) {
         const code = aliases[error.message] || error.message;
-        state.errorCode = messages[code] ? code : 'network';
+        if (demo && ['disabled', 'demo_disabled', 'unavailable'].includes(code)) {
+          live = 'unavailable';
+          consent = false;
+          state.errorCode = '';
+        } else state.errorCode = messages[code] ? code : 'network';
         errorCode = state.errorCode;
-      } finally { busy = false; persist(); render(); }
+      } finally { busy = false; persist(); render(); revealReview(); }
     }
 
     async function confirm() {
@@ -439,6 +510,19 @@
       grid.append(field(restaurant, '餐馆', 'Restaurant'), field(day, '送货日期', 'Delivery date'));
       PaperDates.attach(day);
       form.append(title, grid);
+      let status;
+      if (demo) {
+        status = ui('div', 'demo-scan-status');
+        status.setAttribute('role', 'status');
+        if (live === 'checking') status.append(ui('p', '', '正在检查在线识别服务…', 'Checking live scan availability…'));
+        else if (live === 'ready') status.append(ui('p', '', '已配置 Gemini。在线识别有次数限制，需先同意发送。', 'Gemini is configured. Live scans need your consent and are subject to usage limits.'));
+        else {
+          status.append(state.sourceType === 'text'
+            ? ui('p', '', '在线识别暂不可用。仍可手动核对下方文字。', 'Live scanning is unavailable. You can still review the text below manually.')
+            : ui('p', '', ...messages.demo_disabled));
+          status.append(button('重新检查', 'Check availability again', checkLive));
+        }
+      }
       if (state.sourceType === 'text') {
         const src = ui('details', 'scan-original');
         src.append(ui('summary', '', '原消息', 'Original message'));
@@ -451,6 +535,13 @@
           saveError = errorCode = ''; editorOpen = false; persist(); render();
         }));
       } else {
+        if (demo) {
+          const sample = ui('div', 'demo-sample');
+          sample.append(ui('p', '', '只用虚构订单。截图保存在此浏览器，可用「重置」清除。', 'Use fictional orders only. Reset clears photos saved in this browser.'));
+          if (!state.sample || !bitmap) sample.append(button('载入样图', 'Load sample photo', () => choose(null, true)));
+          else sample.append(ui('strong', '', '样图 · Kopi Corner', 'Sample photo · Kopi Corner'));
+          form.append(sample);
+        }
         const upload = ui('input');
         upload.type = 'file'; upload.accept = 'image/png,image/jpeg,image/webp';
         upload.onchange = () => choose(upload.files[0]);
@@ -464,15 +555,40 @@
             state.crop = crop; state.masks = masks; consent = false; replacing = false; touch(); render();
           }, ui, button));
           form.append(box);
+          if (demo) {
+            const read = button('在此设备识别', 'Read on this device', readOnDevice, 'primary');
+            read.disabled = !state.restaurantId || busy;
+            const hint = ui('p', 'sub', '选好餐馆后识别。清晰的英文印刷体效果最好，中文请仔细核对。首次需下载字库，图片不会上传。',
+              'Select a restaurant first. Clear printed English works best. Check Chinese text carefully. The first scan downloads language files. Your photo stays on this device.');
+            form.append(read, hint);
+            if (reading) {
+              const progress = ui('p', 'demo-progress', '正在此设备上识别，首次加载可能需要一些时间…',
+                'Reading on this device. The first run may take a moment…');
+              progress.setAttribute('role', 'status');
+              const meter = ui('progress');
+              meter.max = 100;
+              I18n.bind(meter, 'aria-label', '本机识别进度', 'On-device OCR progress');
+              form.append(progress, meter);
+            }
+          }
+          if (demo && state.sample && !state.rows.length) {
+            form.append(button('离线核对预填样单', 'Review sample without AI', reviewSample),
+              ui('p', 'sub', '使用完整样图的预填行，不会分析图片或发送请求。', 'Use prepared rows for the full sample photo. This does not analyse or send the image.'));
+          }
         }
       }
       const hasSource = state.sourceType === 'text' ? Boolean(state.text) : Boolean(bitmap);
+      if (demo && hasSource) form.append(status);
       if (hasSource) {
         const scan = ui('details', 'scan-options');
-        scan.open = !state.rows.length || Boolean(errorCode) || (state.sourceType === 'text' && !state.attempts);
+        scan.open = live === 'ready' && (!state.rows.length || Boolean(errorCode) || (state.sourceType === 'text' && !state.attempts));
         scan.append(ui('summary', '', '用 Gemini 识别', 'Read with Gemini'));
+        if (demo) scan.append(ui('p', 'sub',
+          '仅用虚构资料。点识别会将处理后的图片或整段文字及目录名称、别名和单位发至演示服务。服务会把图片或待核对文字发送给 Google Gemini。',
+          'Use fictional data only. Scan sends the prepared image or full text, plus catalog names, aliases and units, to the demo service. It forwards the image or unresolved text to Google Gemini.'));
         const agree = checkbox('已移除敏感资料，同意发送给免费 Gemini。', 'I removed sensitive details and agree to send this order to free Gemini.',
           consent, value => { consent = value; updateScanButton(); });
+        agree.querySelector('input').disabled = live !== 'ready';
         const privacy = ui('a', 'scan-terms', '免费服务数据条款', 'Free service data terms');
         privacy.href = 'https://ai.google.dev/gemini-api/terms'; privacy.target = '_blank'; privacy.rel = 'noopener noreferrer';
         const action = busy ? button('处理中…', 'Working…', recognize, 'primary') :
@@ -483,15 +599,17 @@
         replace.dataset.replace = '';
         replace.hidden = state.sourceType !== 'image' || !state.rows.some(row => row.edited);
         function updateScanButton() {
-          action.disabled = busy || !consent || !state.restaurantId || !state.date ||
+          action.disabled = live !== 'ready' || busy || !consent || !state.restaurantId || !state.date ||
             (state.sourceType === 'image' && state.rows.some(row => row.edited) && !replacing);
         }
         scan.append(ui('p', 'sub', 'Google 可能将内容用于模型改进或人工审核。', 'Google may use submitted content for model improvement or human review.'), privacy, agree, replace);
-        if (state.attempts) scan.append(checkbox('跳过缓存', 'Skip cached result', force, value => { force = value; state.requestId = ''; persist(); }));
+        if (!demo && state.attempts) scan.append(checkbox('跳过缓存', 'Skip cached result', force, value => { force = value; state.requestId = ''; persist(); }));
         updateScanButton(); scan.append(action); form.append(scan);
       }
       if (state.warning) form.append(ui('p', 'error', '识别结果可能不完整，请逐行对照原单。', 'The result may be incomplete. Check each row against the source.'));
       if (state.rows.length) {
+        if (demo && state.preparedRows) form.append(ui('p', 'demo-sample demo-result', '预填样单 · 这些行未使用 AI 识别。', 'Prepared sample · No AI used for these rows.'));
+        if (demo && state.deviceRows) form.append(ui('p', 'demo-sample demo-result', '本机文字识别 · 请逐行对照图片。', 'On-device OCR · Check every row against the photo.'));
         const rows = ui('div', 'text-order-lines');
         const excluded = ui('details', 'scan-excluded');
         const omitted = state.rows.filter(row => !row.included);
@@ -525,7 +643,8 @@
       form.inert = busy || locked;
       shell.replaceChildren(form);
     }
-    render();
+    if (demo) checkLive();
+    else render();
   }
 
   globalThis.ScanIntake = {open, readImage: id => ScanImage.read(id)};
