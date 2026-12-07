@@ -98,3 +98,8 @@ AI 是可选的导入工具。没有配置 Gemini 时，仍可以手动录单和
 项目配置的模型是 `gemini-3.1-flash-lite`，通过服务端 `OrderExtractionProvider` 接口调用，可在重新验证支持范围和费用后替换。
 
 **免费层资料使用须知**：Gemini unpaid service 的输入、输出可能用于产品或模型改进，并可能由人工审核。发送前应移除电话、个人资料及保密内容；不适合外传的订单请使用手动方式。应用会在识别前显示资料说明，原图保留在店铺私有存储中供核对。
+
+## Tech & Credits
+- **Development:** Built using **ILMUcode**
+- **Framework & Database:** Next.js, Supabase (third-party services)
+- **AI Recognition:** Google Gemini API (third-party service for reading multi-language order screenshots)
