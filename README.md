@@ -96,3 +96,8 @@ AI is optional. Manual order entry and review remain available without Gemini co
 The configured model is `gemini-3.1-flash-lite`, called through a server-side `OrderExtractionProvider` interface. The provider can be replaced after verifying a replacement's capabilities and costs.
 
 **Free-tier data use:** Inputs and outputs sent to Gemini's unpaid service may be used to improve products or models and may undergo human review. Remove phone numbers, personal information, and confidential content before sending. Use manual entry for orders that should not be shared externally. The app displays a data-use notice before extraction and keeps the source image in the shop's private storage for review.
+
+## Tech & Credits
+- **Development:** Built using **ILMUcode**
+- **Framework & Database:** Next.js, Supabase (third-party services)
+- **AI Recognition:** Google Gemini API (third-party service for reading multi-language order screenshots)
